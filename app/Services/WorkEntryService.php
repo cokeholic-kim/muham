@@ -303,27 +303,34 @@ final class WorkEntryService
     {
         $entries = $this->list($actor, $query);
         [$from, $to] = $this->period($query);
-        $workDates = [];
-        $grossMinutes = 0;
-        $breakMinutes = 0;
-        $workMinutes = 0;
 
-        foreach ($entries as $entry) {
-            $workDates[(string)$entry['work_date']] = true;
-            $grossMinutes += $this->minutesBetween((string)$entry['start_at'], (string)$entry['end_at']);
-            $breakMinutes += (int)$entry['break_minutes'];
-            $workMinutes += (int)$entry['work_minutes'];
-        }
+        return $this->summaryFromEntries($entries, $from, $to);
+    }
 
-        return [
-            'from' => $from,
-            'to' => $to,
-            'total_entries' => count($entries),
-            'total_work_days' => count($workDates),
-            'gross_minutes' => $grossMinutes,
-            'break_minutes' => $breakMinutes,
-            'work_minutes' => $workMinutes,
+    /**
+     * @param array<string, mixed> $actor
+     * @param array<string, mixed> $query
+     */
+    public function shareSummaryText(array $actor, array $query): string
+    {
+        [$from, $to] = $this->period($query);
+        $entries = $this->list($actor, $query);
+        $summary = $this->summaryFromEntries($entries, $from, $to);
+        $lines = [
+            '[근무시간 요약]',
+            '이름: ' . (string)$actor['name'],
+            '대상 기간: ' . (string)$summary['from'] . ' ~ ' . (string)$summary['to'],
+            '총 근무일: ' . (int)$summary['total_work_days'] . '일',
+            '총 기록: ' . (int)$summary['total_entries'] . '건',
+            '총 근무시간: ' . $this->formatMinutes((int)$summary['gross_minutes']),
+            '총 휴게시간: ' . $this->formatMinutes((int)$summary['break_minutes']),
+            '실제 근무시간: ' . $this->formatMinutes((int)$summary['work_minutes']),
+            '',
+            '[근무 기록]',
+            $this->shareDetailLines($entries),
         ];
+
+        return implode("\n", $lines);
     }
 
     /**
@@ -699,5 +706,114 @@ final class WorkEntryService
         $end = new DateTimeImmutable($endAt);
 
         return (int)(($end->getTimestamp() - $start->getTimestamp()) / 60);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $entries
+     * @return array<string, mixed>
+     */
+    private function summaryFromEntries(array $entries, string $from, string $to): array
+    {
+        $workDates = [];
+        $grossMinutes = 0;
+        $breakMinutes = 0;
+        $workMinutes = 0;
+
+        foreach ($entries as $entry) {
+            $workDates[(string)$entry['work_date']] = true;
+            $grossMinutes += $this->minutesBetween((string)$entry['start_at'], (string)$entry['end_at']);
+            $breakMinutes += (int)$entry['break_minutes'];
+            $workMinutes += (int)$entry['work_minutes'];
+        }
+
+        return [
+            'from' => $from,
+            'to' => $to,
+            'total_entries' => count($entries),
+            'total_work_days' => count($workDates),
+            'gross_minutes' => $grossMinutes,
+            'break_minutes' => $breakMinutes,
+            'work_minutes' => $workMinutes,
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $entries
+     */
+    private function shareDetailLines(array $entries): string
+    {
+        if ($entries === []) {
+            return '조회된 근무 기록이 없습니다.';
+        }
+
+        $days = [];
+
+        foreach ($entries as $entry) {
+            $date = (string)$entry['work_date'];
+
+            if (!isset($days[$date])) {
+                $days[$date] = [
+                    'date' => $date,
+                    'sessions' => [],
+                    'work_minutes' => 0,
+                ];
+            }
+
+            $days[$date]['sessions'][] = substr((string)$entry['start_at'], 11, 5) . ' ~ ' . substr((string)$entry['end_at'], 11, 5);
+            $days[$date]['work_minutes'] += (int)$entry['work_minutes'];
+        }
+
+        $lines = [];
+
+        foreach ($days as $day) {
+            $lines[] = sprintf(
+                '%s %s %s (%s)',
+                $this->formatShortDate((string)$day['date']),
+                $this->weekday((string)$day['date']),
+                implode(' , ', $day['sessions']),
+                $this->formatHours((int)$day['work_minutes'])
+            );
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function formatShortDate(string $date): string
+    {
+        $timestamp = strtotime($date);
+
+        if ($timestamp === false) {
+            return $date;
+        }
+
+        return date('n/j', $timestamp);
+    }
+
+    private function weekday(string $date): string
+    {
+        $timestamp = strtotime($date);
+
+        if ($timestamp === false) {
+            return '';
+        }
+
+        return ['일', '월', '화', '수', '목', '금', '토'][(int)date('w', $timestamp)];
+    }
+
+    private function formatHours(int $minutes): string
+    {
+        if ($minutes % 60 === 0) {
+            return (string)intdiv($minutes, 60) . '시간';
+        }
+
+        $hours = $minutes / 60;
+        $text = rtrim(rtrim(number_format($hours, 2, '.', ''), '0'), '.');
+
+        return $text . '시간';
+    }
+
+    private function formatMinutes(int $minutes): string
+    {
+        return sprintf('%d시간 %02d분', intdiv($minutes, 60), $minutes % 60);
     }
 }

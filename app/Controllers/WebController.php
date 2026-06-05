@@ -510,15 +510,18 @@ final class WebController
         [$from, $to] = $this->monthRange($query);
 
         try {
-            $entries = $this->workEntryService->list($user, ['from' => $from, 'to' => $to]);
-            $summary = $this->workEntryService->summary($user, ['from' => $from, 'to' => $to]);
+            $periodQuery = ['from' => $from, 'to' => $to];
+            $entries = $this->workEntryService->list($user, $periodQuery);
+            $summary = $this->workEntryService->summary($user, $periodQuery);
+            $shareSummaryText = $this->workEntryService->shareSummaryText($user, $periodQuery);
         } catch (Throwable $e) {
             $entries = [];
             $summary = $this->emptySummary($from, $to);
+            $shareSummaryText = $this->emptyShareSummaryText($user, $from, $to);
             $this->flash('danger', $e->getMessage());
         }
 
-        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary));
+        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText));
     }
 
     /**
@@ -1403,7 +1406,7 @@ final class WebController
     {
         $actions = [
             ['/work-entries/create', '근무시간 입력', '근무일, 시작·종료 시간, 휴게 시간을 저장합니다.'],
-            ['/work-entries/search', '근무시간 조회', '이번 달 또는 원하는 기간의 합계와 기록을 확인합니다.'],
+            ['/work-entries/search', '근무시간 조회·복사', '원하는 기간의 합계와 공유용 근무요약을 확인합니다.'],
             ['/work-entries/import', '일괄 입력', '여러 줄의 근무 메모를 한 번에 기록으로 바꿉니다.'],
             ['/notification-settings', '정기 발송 설정', '근무 요약을 텔레그램이나 디스코드로 보냅니다.'],
         ];
@@ -2320,7 +2323,7 @@ final class WebController
      * @param array<int, array<string, mixed>> $entries
      * @param array<string, mixed> $summary
      */
-    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary): string
+    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary, string $shareSummaryText): string
     {
         $returnTo = '/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
 
@@ -2341,9 +2344,11 @@ final class WebController
             <div class="row g-3 mb-3">
                 %s
             </div>
+            %s
             <section class="border rounded-2 bg-white">
                 %s
-            </section>',
+            </section>
+            %s',
             $this->h($from),
             $this->h($to),
             $this->h($from),
@@ -2351,8 +2356,70 @@ final class WebController
             $this->h($this->monthLink('this')),
             $this->h($this->monthLink('last')),
             $this->summaryCards($summary),
-            $this->entriesTable($entries, $returnTo)
+            $this->shareSummaryPanel($shareSummaryText),
+            $this->entriesTable($entries, $returnTo),
+            $this->shareSummaryScript()
         );
+    }
+
+    private function shareSummaryPanel(string $shareSummaryText): string
+    {
+        return sprintf(
+            '<section class="border rounded-2 bg-white p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
+                    <div>
+                        <h2 class="h5 mb-1">근무요약 복사</h2>
+                        <p class="text-secondary mb-0">웹훅 설정 없이 공유할 수 있는 근무요약입니다.</p>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="small text-secondary" data-share-summary-status aria-live="polite"></span>
+                        <button class="btn btn-primary" type="button" data-share-summary-copy>요약 복사</button>
+                    </div>
+                </div>
+                <textarea class="form-control font-monospace small" rows="12" readonly data-share-summary-text>%s</textarea>
+            </section>',
+            $this->h($shareSummaryText)
+        );
+    }
+
+    private function shareSummaryScript(): string
+    {
+        return '<script>
+        (() => {
+            const button = document.querySelector("[data-share-summary-copy]");
+            const textarea = document.querySelector("[data-share-summary-text]");
+            const status = document.querySelector("[data-share-summary-status]");
+            if (!button || !textarea) return;
+
+            const setStatus = (message) => {
+                if (!status) return;
+                status.textContent = message;
+                if (message !== "") {
+                    window.setTimeout(() => {
+                        status.textContent = "";
+                    }, 2200);
+                }
+            };
+
+            button.addEventListener("click", async () => {
+                const text = textarea.value;
+                try {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        await navigator.clipboard.writeText(text);
+                    } else {
+                        textarea.focus();
+                        textarea.select();
+                        document.execCommand("copy");
+                    }
+                    setStatus("복사되었습니다.");
+                } catch (error) {
+                    textarea.focus();
+                    textarea.select();
+                    setStatus("직접 복사해 주세요.");
+                }
+            });
+        })();
+        </script>';
     }
 
     /**
@@ -2754,6 +2821,26 @@ final class WebController
             'break_minutes' => 0,
             'work_minutes' => 0,
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    private function emptyShareSummaryText(array $user, string $from, string $to): string
+    {
+        return implode("\n", [
+            '[근무시간 요약]',
+            '이름: ' . (string)$user['name'],
+            '대상 기간: ' . $from . ' ~ ' . $to,
+            '총 근무일: 0일',
+            '총 기록: 0건',
+            '총 근무시간: 0시간 00분',
+            '총 휴게시간: 0시간 00분',
+            '실제 근무시간: 0시간 00분',
+            '',
+            '[근무 기록]',
+            '조회된 근무 기록이 없습니다.',
+        ]);
     }
 
     /**
