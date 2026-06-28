@@ -301,11 +301,34 @@ final class NotificationSettingService
             throw new InvalidArgumentException('Discord webhook URL이 올바르지 않습니다.');
         }
 
-        if (!str_starts_with($url, 'https://') && !str_starts_with($url, 'http://')) {
+        if (!$this->isAllowedDiscordWebhookUrl($url)) {
             throw new InvalidArgumentException('Discord webhook URL이 올바르지 않습니다.');
         }
 
         return $url;
+    }
+
+    private function isAllowedDiscordWebhookUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        if (!is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $path = (string)($parts['path'] ?? '');
+
+        if ($scheme !== 'https') {
+            return false;
+        }
+
+        if (!in_array($host, ['discord.com', 'discordapp.com'], true)) {
+            return false;
+        }
+
+        return preg_match('#^/api/webhooks/[0-9]+/[A-Za-z0-9._-]+$#', $path) === 1;
     }
 
     private function encrypt(string $plainText): string

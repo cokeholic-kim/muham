@@ -2,15 +2,20 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    RewriteRule (^|/)\. - [F,L]
+    RewriteRule ^(app|migrations|logs|docs|docker|public)(/|$) - [F,L]
+    RewriteRule ^(AGENTS\.md|README\.md|Dockerfile|docker-compose\.ya?ml|composer\.(json|lock)|package(-lock)?\.json)$ - [F,L,NC]
+
     RewriteRule ^index\.html$ index.php [QSA,L]
-    RewriteRule ^$ index.php [QSA,L]
+    RewriteRule ^/?$ index.php [QSA,L]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^ index.php [QSA,L]
 </IfModule>
 
 <IfModule mod_authz_core.c>
-    <FilesMatch "^\.">
+    <FilesMatch "^\..+">
         Require all denied
     </FilesMatch>
 
@@ -20,7 +25,7 @@ Options -Indexes
 </IfModule>
 
 <IfModule !mod_authz_core.c>
-    <FilesMatch "^\.">
+    <FilesMatch "^\..+">
         Order allow,deny
         Deny from all
     </FilesMatch>

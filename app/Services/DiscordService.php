@@ -20,6 +20,14 @@ final class DiscordService
             ];
         }
 
+        if (!$this->isAllowedWebhookUrl($webhookUrl)) {
+            return [
+                'sent' => false,
+                'skipped' => true,
+                'error' => 'Discord webhook URL is not allowed.',
+            ];
+        }
+
         $payload = json_encode(['content' => $message], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         if ($payload === false) {
@@ -54,6 +62,14 @@ final class DiscordService
                 'sent' => false,
                 'skipped' => true,
                 'error' => 'Discord webhook URL is missing.',
+            ];
+        }
+
+        if (!$this->isAllowedWebhookUrl($webhookUrl)) {
+            return [
+                'sent' => false,
+                'skipped' => true,
+                'error' => 'Discord webhook URL is not allowed.',
             ];
         }
 
@@ -96,6 +112,7 @@ final class DiscordService
         curl_setopt_array($curl, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST => true,
+            CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_POSTFIELDS => [
                 'payload_json' => $payload,
                 'files[0]' => new \CURLFile($file['path'], $file['mime'], $file['name']),
@@ -103,6 +120,8 @@ final class DiscordService
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 30,
         ]);
+
+        $this->restrictCurlProtocols($curl);
 
         $response = curl_exec($curl);
         $statusCode = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
@@ -152,9 +171,12 @@ final class DiscordService
             CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
             CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 20,
         ]);
+
+        $this->restrictCurlProtocols($curl);
 
         $response = curl_exec($curl);
         $statusCode = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
@@ -197,6 +219,10 @@ final class DiscordService
                 'timeout' => 10,
                 'ignore_errors' => true,
             ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
         ]);
         $response = @file_get_contents($webhookUrl, false, $context);
         $statusLine = $http_response_header[0] ?? '';
@@ -233,5 +259,42 @@ final class DiscordService
         }
 
         return mb_substr($response, 0, 300);
+    }
+
+    /**
+     * @param resource $curl
+     */
+    private function restrictCurlProtocols(mixed $curl): void
+    {
+        if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+            curl_setopt($curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+
+        if (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+            curl_setopt($curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+    }
+
+    private function isAllowedWebhookUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        if (!is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $path = (string)($parts['path'] ?? '');
+
+        if ($scheme !== 'https') {
+            return false;
+        }
+
+        if (!in_array($host, ['discord.com', 'discordapp.com'], true)) {
+            return false;
+        }
+
+        return preg_match('#^/api/webhooks/[0-9]+/[A-Za-z0-9._-]+$#', $path) === 1;
     }
 }

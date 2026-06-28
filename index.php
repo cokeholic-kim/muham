@@ -41,6 +41,7 @@ use App\Services\DiscordService;
 use App\Services\LoginAttemptService;
 use App\Services\NotificationSettingService;
 use App\Services\RememberMeService;
+use App\Services\SessionService;
 use App\Services\SupportInquiryService;
 use App\Services\TelegramService;
 use App\Services\WebhookRequestLogService;
@@ -218,7 +219,7 @@ if (str_starts_with($path, '/api/')) {
     } catch (\Throwable $e) {
         $body = ['message' => '서버 오류가 발생했습니다.'];
 
-        if (Env::get('APP_DEBUG') === 'true') {
+        if (Env::get('APP_DEBUG') === 'true' && Env::get('APP_ENV') !== 'production') {
             $body['debug'] = $e->getMessage();
         }
 
@@ -227,16 +228,13 @@ if (str_starts_with($path, '/api/')) {
 }
 
 if ($path === '/health.json') {
-    if (Env::get('APP_ENV') === 'production' && SessionService::userId() === null) {
-        jsonResponse(['message' => 'Unauthorized'], 401);
-    }
+    $checks = HealthCheck::run();
 
-    if (Env::get('APP_ENV') === 'production') {
-        $checks = HealthCheck::run();
+    if (SessionService::userId() === null) {
         jsonResponse(['status' => $checks['status']]);
     }
 
-    jsonResponse(HealthCheck::run());
+    jsonResponse($checks);
 }
 
 if ($path === '/favicon.ico') {

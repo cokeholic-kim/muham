@@ -65,7 +65,7 @@ const App = (() => {
                 model: '',
                 isLoading: false,
                 chartInstance: null,
-                storageMode: 'local'
+                storageMode: 'session'
             };
 
             const MODEL_CACHE_KEY = 'gemini_latest_flash_model';
@@ -113,7 +113,7 @@ const App = (() => {
                 const savedProvider = localStorage.getItem('ai_provider') || 'gemini';
                 state.provider = savedProvider;
                 els.providerSelect.value = savedProvider;
-                state.storageMode = localStorage.getItem('ai_storage_mode') || 'local';
+                state.storageMode = localStorage.getItem('ai_storage_mode') || 'session';
                 els.storageMode.value = state.storageMode;
                 state.apiKey = readStorage(providerKeyStorageKey(savedProvider)) || '';
                 state.model = readStorage(providerModelStorageKey(savedProvider)) || '';
