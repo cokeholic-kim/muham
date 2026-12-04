@@ -87,7 +87,8 @@ final class PayrollView
         PayrollWageSchedule $schedule,
         array $adjustments,
         PayrollPolicy $policy,
-        string $csrfInput
+        string $csrfInput,
+        string $wageComparisonCard = ''
     ): string {
         $formHidden = $csrfInput . sprintf('<input type="hidden" name="workplaceId" value="%d">', $workplace->id);
 
@@ -96,11 +97,12 @@ final class PayrollView
                 <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">%s · 시급과 공제 방식을 저장하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
                 <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/workplaces">근무지 관리</a><a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
             </div>
-            %s%s%s%s
-            <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 가산수당은 일요일을 주휴일로 보고 계산하며, 공휴일·비과세 항목·보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
+            %s%s%s%s%s
+            <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 가산수당은 일요일(주휴일)과 공휴일을 휴일로 보고 계산하며, 비과세 항목·보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
             $this->h($workplace->name),
             $this->workplaceTabs($workplaces, $workplace),
             $this->settingForm($setting, $schedule, $policy, $formHidden),
+            $wageComparisonCard,
             $this->wageHistorySection($schedule, $formHidden),
             $this->adjustmentSection($adjustments, $formHidden)
         );
@@ -407,7 +409,7 @@ final class PayrollView
                     <input class="form-check-input" id="fiveOrMoreEmployees" name="fiveOrMoreEmployees" type="checkbox" value="1"%s>
                     <label class="form-check-label" for="fiveOrMoreEmployees">상시 근로자 5인 이상 사업장</label>
                 </div>
-                <div class="form-text">켜면 연장(하루 8시간·주 40시간 초과), 야간(22시~06시), 휴일(일요일) 근무에 가산수당을 더합니다. 5인 미만 사업장은 가산수당 의무가 없습니다.</div>
+                <div class="form-text">켜면 연장(하루 8시간·주 40시간 초과), 야간(22시~06시), 휴일(일요일·공휴일) 근무에 가산수당을 더합니다. 5인 미만 사업장은 가산수당 의무가 없습니다.</div>
             </div>',
             $setting?->fiveOrMoreEmployees ? ' checked' : ''
         );

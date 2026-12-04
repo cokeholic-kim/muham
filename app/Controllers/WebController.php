@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Dto\ClockReceipt;
+use App\Dto\Workplace;
 use App\Config\Env;
 use App\Database\HealthCheck;
 use App\Middleware\AuthMiddleware;
@@ -12,6 +13,8 @@ use App\Services\AppSettingService;
 use App\Services\AuditLogService;
 use App\Services\CsrfService;
 use App\Services\FoodPriceService;
+use App\Services\WageBenchmarkService;
+use App\Views\WageComparisonView;
 use App\Services\HolidayService;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollService;
@@ -57,7 +60,9 @@ final class WebController
         private readonly WorkplaceService $workplaceService,
         private readonly WorkplaceView $workplaceView,
         private readonly HolidayService $holidayService,
-        private readonly FoodPriceService $foodPriceService
+        private readonly FoodPriceService $foodPriceService,
+        private readonly WageBenchmarkService $wageBenchmarkService,
+        private readonly WageComparisonView $wageComparisonView
     ) {
     }
 
@@ -676,16 +681,7 @@ final class WebController
         $user = $this->requireWebUser();
 
         try {
-            $workplace = $this->workplaceService->pick($user, $query['workplace'] ?? null);
-            $body = $this->payrollView->settingsPage(
-                $this->workplaceService->list($user),
-                $workplace,
-                $this->payrollService->findSetting($user, $workplace),
-                $this->payrollService->wageSchedule($user, $workplace),
-                $this->payrollService->listAdjustments($user, $workplace),
-                $this->payrollService->policy(),
-                CsrfService::input()
-            );
+            $body = $this->payrollSettingsBody($user, $this->workplaceService->pick($user, $query['workplace'] ?? null));
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/work-entries');
@@ -988,6 +984,26 @@ final class WebController
 
             return 0;
         }
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    private function payrollSettingsBody(array $user, Workplace $workplace): string
+    {
+        $schedule = $this->payrollService->wageSchedule($user, $workplace);
+        $policy = $this->payrollService->policy();
+
+        return $this->payrollView->settingsPage(
+            $this->workplaceService->list($user),
+            $workplace,
+            $this->payrollService->findSetting($user, $workplace),
+            $schedule,
+            $this->payrollService->listAdjustments($user, $workplace),
+            $policy,
+            CsrfService::input(),
+            $this->wageComparisonView->card($this->wageBenchmarkService->compare($schedule->rateOn(date('Y-m-d')), $policy))
+        );
     }
 
     /**

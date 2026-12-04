@@ -32,6 +32,11 @@ require_once __DIR__ . '/app/Dto/FoodPrice.php';
 require_once __DIR__ . '/app/Dto/FoodEquivalent.php';
 require_once __DIR__ . '/app/Repositories/FoodPriceRepository.php';
 require_once __DIR__ . '/app/Services/FoodPriceService.php';
+require_once __DIR__ . '/app/Dto/WageBenchmark.php';
+require_once __DIR__ . '/app/Dto/WageComparison.php';
+require_once __DIR__ . '/app/Repositories/WageBenchmarkRepository.php';
+require_once __DIR__ . '/app/Services/WageBenchmarkService.php';
+require_once __DIR__ . '/app/Views/WageComparisonView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -87,6 +92,9 @@ use App\Services\HolidayApiClient;
 use App\Services\HolidayService;
 use App\Repositories\FoodPriceRepository;
 use App\Services\FoodPriceService;
+use App\Repositories\WageBenchmarkRepository;
+use App\Services\WageBenchmarkService;
+use App\Views\WageComparisonView;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
@@ -380,7 +388,9 @@ $webController = new WebController(
     $workplaceService,
     new WorkplaceView(),
     buildHolidayService(),
-    new FoodPriceService(new FoodPriceRepository())
+    new FoodPriceService(new FoodPriceRepository()),
+    new WageBenchmarkService(new WageBenchmarkRepository()),
+    new WageComparisonView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
