@@ -11,7 +11,7 @@ use DateTimeImmutable;
 final class WorkEntryExportView
 {
     private const WEEKDAYS = ['', '월', '화', '수', '목', '금', '토', '일'];
-    private const CSV_HEADER = ['근무일', '요일', '시작', '종료', '휴게(분)', '실근무(분)', '실근무(시간)', '메모'];
+    private const CSV_HEADER = ['근무일', '요일', '시작', '종료', '휴게(분)', '실근무(분)', '실근무(시간)', '메모', '근무지'];
     /** 엑셀에서 한글이 깨지지 않도록 붙이는 UTF-8 BOM */
     private const UTF8_BOM = "\xEF\xBB\xBF";
     /** 엑셀 수식으로 해석될 수 있는 첫 글자 (CSV 수식 주입 방지) */
@@ -19,14 +19,16 @@ final class WorkEntryExportView
 
     /**
      * @param array<int, array<string, mixed>> $entries
+     * @param array<int, string> $workplaceNames 근무지 ID => 이름
      */
-    public function csv(array $entries): string
+    public function csv(array $entries, array $workplaceNames): string
     {
         $handle = fopen('php://temp', 'r+');
         fputcsv($handle, self::CSV_HEADER, ',', '"', '');
 
         foreach ($entries as $entry) {
-            fputcsv($handle, array_map(fn (string $value): string => $this->csvSafe($value), $this->csvRow($entry)), ',', '"', '');
+            $row = [...$this->csvRow($entry), $workplaceNames[(int)($entry['workplace_id'] ?? 0)] ?? (string)reset($workplaceNames)];
+            fputcsv($handle, array_map(fn (string $value): string => $this->csvSafe($value), $row), ',', '"', '');
         }
 
         rewind($handle);

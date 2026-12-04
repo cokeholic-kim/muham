@@ -12,6 +12,7 @@ final class PayrollAdjustment
     public function __construct(
         public readonly ?int $id,
         public readonly int $userId,
+        public readonly int $workplaceId,
         public readonly string $label,
         public readonly string $adjustmentType,
         public readonly int $amount
@@ -26,6 +27,7 @@ final class PayrollAdjustment
         return new self(
             (int)$row['id'],
             (int)$row['user_id'],
+            (int)$row['workplace_id'],
             (string)$row['label'],
             (string)$row['adjustment_type'],
             (int)$row['amount']
@@ -45,6 +47,7 @@ final class PayrollAdjustment
         return [
             'id' => $this->id,
             'user_id' => $this->userId,
+            'workplace_id' => $this->workplaceId,
             'label' => $this->label,
             'adjustment_type' => $this->adjustmentType,
             'amount' => $this->amount,

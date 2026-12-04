@@ -16,11 +16,13 @@ use App\Services\SessionService;
 use App\Services\SupportInquiryService;
 use App\Services\WebhookService;
 use App\Services\WorkClockService;
+use App\Services\WorkplaceService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
 use App\Views\WorkCalendarView;
 use App\Views\WorkEntryExportView;
+use App\Views\WorkplaceView;
 use App\Views\WorkClockView;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -48,7 +50,9 @@ final class WebController
         private readonly WorkClockService $workClockService,
         private readonly WorkClockView $workClockView,
         private readonly WorkCalendarView $workCalendarView,
-        private readonly WorkEntryExportView $workEntryExportView
+        private readonly WorkEntryExportView $workEntryExportView,
+        private readonly WorkplaceService $workplaceService,
+        private readonly WorkplaceView $workplaceView
     ) {
     }
 
@@ -492,7 +496,7 @@ final class WebController
         $monthTo = date('Y-m-d');
 
         try {
-            $entries = $this->workEntryService->recent($user, 10);
+            $entries = $this->labelWorkplaces($user, $this->workEntryService->recent($user, 10));
             $summary = $this->workEntryService->summary($user, ['from' => $monthFrom, 'to' => $monthTo]);
             $notificationSetting = $this->notificationSettingService->findForUser($user);
         } catch (Throwable $e) {
@@ -516,7 +520,8 @@ final class WebController
 
         try {
             $times = $this->workEntryService->lastEntryTimes($user) ?? self::DEFAULT_ENTRY_TIMES;
-            $body = $this->createWorkEntryPage($this->queryDate($query, 'date'), $times, $this->workEntryService->breakTimePolicy()->toJson());
+            $workplaceField = $this->workplaceView->selectField($this->workplaceService->list($user), (int)($times['workplaceId'] ?? 0));
+            $body = $this->createWorkEntryPage($this->queryDate($query, 'date'), $times, $this->workEntryService->breakTimePolicy()->toJson(), $workplaceField);
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/work-entries');
@@ -554,10 +559,11 @@ final class WebController
     {
         $user = $this->requireWebUser();
         [$from, $to] = $this->monthRange($query);
+        $workplaceId = $this->filterWorkplaceId($user, $query);
 
         try {
-            $periodQuery = ['from' => $from, 'to' => $to];
-            $entries = $this->workEntryService->list($user, $periodQuery);
+            $periodQuery = ['from' => $from, 'to' => $to, 'workplaceId' => $workplaceId, 'includeUnassigned' => $workplaceId === array_key_first($this->workplaceNames($user))];
+            $entries = $this->labelWorkplaces($user, $this->workEntryService->list($user, $periodQuery));
             $summary = $this->workEntryService->summary($user, $periodQuery);
             $shareSummaryText = $this->workEntryService->shareSummaryText($user, $periodQuery);
         } catch (Throwable $e) {
@@ -567,8 +573,9 @@ final class WebController
             $this->flash('danger', $e->getMessage());
         }
 
-        $payrollPanel = $this->payrollPanel($user, $from, $to, '조회 기간 예상 급여');
-        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText, $payrollPanel));
+        $payrollPanel = $this->payrollPanel($user, $from, $to, '조회 기간 예상 급여', $workplaceId);
+        $filterField = $this->workplaceFilterField($user, $workplaceId);
+        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText, $payrollPanel, $filterField));
     }
 
     /**
@@ -601,7 +608,7 @@ final class WebController
         [$from, $to] = $this->monthRange($query);
 
         try {
-            $csv = $this->workEntryExportView->csv($this->workEntryService->list($user, ['from' => $from, 'to' => $to]));
+            $csv = $this->workEntryExportView->csv($this->workEntryService->list($user, ['from' => $from, 'to' => $to]), $this->workplaceNames($user));
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/work-entries/search');
@@ -625,7 +632,8 @@ final class WebController
 
         try {
             $periodQuery = ['from' => $from, 'to' => $to];
-            $html = $this->workEntryExportView->printPage((string)$user['name'], $from, $to, $this->workEntryService->list($user, $periodQuery), $this->workEntryService->summary($user, $periodQuery));
+            $entries = $this->labelWorkplaces($user, $this->workEntryService->list($user, $periodQuery));
+            $html = $this->workEntryExportView->printPage((string)$user['name'], $from, $to, $entries, $this->workEntryService->summary($user, $periodQuery));
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/work-entries/search');
@@ -654,15 +662,21 @@ final class WebController
         return new DateTimeImmutable(date('Y-m-01'));
     }
 
-    public function payrollSettingsForm(): never
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function payrollSettingsForm(array $query): never
     {
         $user = $this->requireWebUser();
 
         try {
+            $workplace = $this->workplaceService->pick($user, $query['workplace'] ?? null);
             $body = $this->payrollView->settingsPage(
-                $this->payrollService->findSetting($user),
-                $this->payrollService->wageSchedule($user),
-                $this->payrollService->listAdjustments($user),
+                $this->workplaceService->list($user),
+                $workplace,
+                $this->payrollService->findSetting($user, $workplace),
+                $this->payrollService->wageSchedule($user, $workplace),
+                $this->payrollService->listAdjustments($user, $workplace),
                 $this->payrollService->policy(),
                 CsrfService::input()
             );
@@ -680,7 +694,7 @@ final class WebController
     public function savePayrollSettings(array $payload): never
     {
         $this->handlePayrollAction($payload, '급여 설정이 저장되었습니다.', function (array $user) use ($payload): void {
-            $this->payrollService->saveSetting($user, $payload);
+            $this->payrollService->saveSetting($user, $this->workplaceService->pick($user, $payload['workplaceId'] ?? null), $payload);
         });
     }
 
@@ -690,7 +704,7 @@ final class WebController
     public function addPayrollAdjustment(array $payload): never
     {
         $this->handlePayrollAction($payload, '수당·공제 항목이 추가되었습니다.', function (array $user) use ($payload): void {
-            $this->payrollService->addAdjustment($user, $payload);
+            $this->payrollService->addAdjustment($user, $this->workplaceService->pick($user, $payload['workplaceId'] ?? null), $payload);
         });
     }
 
@@ -719,8 +733,8 @@ final class WebController
      */
     public function clockIn(array $payload): never
     {
-        $this->handleRedirectAction($payload, '/work-entries', function (array $user): string {
-            $clock = $this->workClockService->clockIn($user);
+        $this->handleRedirectAction($payload, '/work-entries', function (array $user) use ($payload): string {
+            $clock = $this->workClockService->clockIn($user, $payload['workplaceId'] ?? null);
 
             return sprintf('%s에 출근했습니다.', substr($clock->startedAt, 11, 5));
         });
@@ -755,6 +769,137 @@ final class WebController
         });
     }
 
+    public function workplacesPage(): never
+    {
+        $user = $this->requireWebUser();
+
+        try {
+            $body = $this->workplaceView->page($this->workplaceService->list($user), CsrfService::input());
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/work-entries');
+        }
+
+        $this->render('근무지 관리', $body);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function createWorkplace(array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/workplaces', function (array $user) use ($payload): string {
+            $workplace = $this->workplaceService->create($user, $payload);
+
+            return sprintf('근무지 "%s"을(를) 추가했습니다. 급여 설정에서 시급을 입력해 주세요.', $workplace->name);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function renameWorkplace(int $id, array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/workplaces', function (array $user) use ($id, $payload): string {
+            $this->workplaceService->rename($user, $id, $payload);
+
+            return '근무지 이름을 바꿨습니다.';
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function deleteWorkplace(int $id, array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/workplaces', function (array $user) use ($id): string {
+            $this->workplaceService->delete($user, $id);
+
+            return '근무지를 삭제했습니다.';
+        });
+    }
+
+    /**
+     * 근무지가 2곳 이상이면 메모 앞에 [근무지] 를 붙여 목록에서 구분되게 한다.
+     *
+     * @param array<string, mixed> $user
+     * @param array<int, array<string, mixed>> $entries
+     * @return array<int, array<string, mixed>>
+     */
+    private function labelWorkplaces(array $user, array $entries): array
+    {
+        $names = $this->workplaceNames($user);
+
+        if (count($names) <= 1) {
+            return $entries;
+        }
+
+        $defaultName = reset($names);
+
+        return array_map(function (array $entry) use ($names, $defaultName): array {
+            $label = $names[(int)($entry['workplace_id'] ?? 0)] ?? $defaultName;
+
+            return ['memo' => trim(sprintf('[%s] %s', $label, (string)($entry['memo'] ?? '')))] + $entry;
+        }, $entries);
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     * @return array<int, string> 근무지 ID => 이름
+     */
+    private function workplaceNames(array $user): array
+    {
+        return $this->workplaceNameMap($this->workplaceService->list($user));
+    }
+
+    /**
+     * @param array<int, \App\Dto\Workplace> $workplaces
+     * @return array<int, string>
+     */
+    private function workplaceNameMap(array $workplaces): array
+    {
+        $names = [];
+
+        foreach ($workplaces as $workplace) {
+            $names[$workplace->id] = $workplace->name;
+        }
+
+        return $names;
+    }
+
+    /**
+     * 조회 화면 ?workplace= 값. 본인 근무지가 아니거나 비어 있으면 전체(null)로 본다.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $query
+     */
+    private function filterWorkplaceId(array $user, array $query): ?int
+    {
+        $requested = (int)($query['workplace'] ?? 0);
+
+        return array_key_exists($requested, $this->workplaceNames($user)) ? $requested : null;
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    private function workplaceFilterField(array $user, ?int $selectedId): string
+    {
+        $names = $this->workplaceNames($user);
+
+        if (count($names) <= 1) {
+            return '';
+        }
+
+        $options = '<option value="">전체 근무지</option>';
+
+        foreach ($names as $id => $name) {
+            $options .= sprintf('<option value="%d"%s>%s</option>', $id, $id === $selectedId ? ' selected' : '', $this->h($name));
+        }
+
+        return sprintf('<div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="workplaceFilter">근무지</label><select class="form-select" id="workplaceFilter" name="workplace">%s</select></div>', $options);
+    }
+
     /**
      * POST 공통 흐름: 로그인·CSRF 검증 → 작업 실행(성공 메시지 반환) → 결과 메시지 → 지정 경로로 이동
      *
@@ -787,7 +932,15 @@ final class WebController
     private function clockPanel(array $user): string
     {
         try {
-            return $this->workClockView->panel($this->workClockService->running($user), CsrfService::input());
+            $workplaces = $this->workplaceService->list($user);
+            $lastWorkplaceId = (int)($this->workEntryService->lastEntryTimes($user)['workplaceId'] ?? 0);
+
+            return $this->workClockView->panel(
+                $this->workClockService->running($user),
+                CsrfService::input(),
+                $this->workplaceView->selectField($workplaces, $lastWorkplaceId, 'clockWorkplaceId'),
+                $this->workplaceNameMap($workplaces)
+            );
         } catch (Throwable $e) {
             error_log('[work-clock] ' . $e->getMessage());
 
@@ -803,7 +956,10 @@ final class WebController
      */
     private function handlePayrollAction(array $payload, string $successMessage, callable $action): never
     {
-        $this->handleRedirectAction($payload, '/payroll-settings', function (array $user) use ($action, $successMessage): string {
+        $workplaceId = (int)($payload['workplaceId'] ?? 0);
+        $redirectPath = '/payroll-settings' . ($workplaceId > 0 ? '?workplace=' . $workplaceId : '');
+
+        $this->handleRedirectAction($payload, $redirectPath, function (array $user) use ($action, $successMessage): string {
             $action($user);
 
             return $successMessage;
@@ -815,10 +971,13 @@ final class WebController
      *
      * @param array<string, mixed> $user
      */
-    private function payrollPanel(array $user, string $from, string $to, string $title): string
+    private function payrollPanel(array $user, string $from, string $to, string $title, ?int $workplaceId = null): string
     {
         try {
-            return $this->payrollView->estimatePanel($this->payrollService->estimate($user, $from, $to), $title);
+            $items = $this->payrollService->estimates($user, $from, $to);
+            $filtered = array_values(array_filter($items, fn (array $item): bool => $workplaceId === null || $item['workplace']->id === $workplaceId));
+
+            return $this->payrollView->estimatePanels($filtered === [] ? $items : $filtered, $title);
         } catch (Throwable $e) {
             error_log('[payroll] ' . $e->getMessage());
 
@@ -863,7 +1022,8 @@ final class WebController
 
         try {
             $result = $this->workEntryImportService->preview($user, $payload);
-            $this->render('근무시간 일괄 입력 확인', $this->importPreviewPage($result['entries'], $result['source']));
+            $workplaceField = $this->workplaceView->selectField($this->workplaceService->list($user), 0, 'importWorkplaceId');
+            $this->render('근무시간 일괄 입력 확인', $this->importPreviewPage($result['entries'], $result['source'], $workplaceField));
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
             $this->redirect('/work-entries/import');
@@ -908,7 +1068,8 @@ final class WebController
         }
 
         $returnTo = $this->returnPathFromPayload($query, '/work-entries');
-        $this->render('근무 기록 수정', $this->editWorkEntryPage($entry, $returnTo, $this->workEntryService->breakTimePolicy()->toJson()));
+        $workplaceField = $this->workplaceView->selectField($this->workplaceService->list($user), (int)($entry['workplace_id'] ?? 0));
+        $this->render('근무 기록 수정', $this->editWorkEntryPage($entry, $returnTo, $this->workEntryService->breakTimePolicy()->toJson(), $workplaceField));
     }
 
     /**
@@ -2264,7 +2425,7 @@ final class WebController
     /**
      * @param array{start: string, end: string} $times
      */
-    private function createWorkEntryPage(string $workDate, array $times, string $breakRulesJson): string
+    private function createWorkEntryPage(string $workDate, array $times, string $breakRulesJson, string $workplaceField): string
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
@@ -2279,7 +2440,7 @@ final class WebController
                 </form>
             </section>',
             CsrfService::input(),
-            $this->workEntryFormFields($workDate, $times, $breakRulesJson)
+            $this->workEntryFormFields($workDate, $times, $breakRulesJson, $workplaceField)
         );
     }
 
@@ -2359,7 +2520,7 @@ final class WebController
     /**
      * @param array<int, array<string, mixed>> $entries
      */
-    private function importPreviewPage(array $entries, string $source): string
+    private function importPreviewPage(array $entries, string $source, string $workplaceField): string
     {
         $rows = '';
         $hidden = '';
@@ -2403,13 +2564,15 @@ final class WebController
                         </table>
                     </div>
                 </section>
+                <div class="mb-3" style="max-width:320px">%s</div>
                 <button class="btn btn-success" type="submit">확인 후 일괄 저장</button>
             </form>',
             $this->h($source === 'ai' ? 'AI' : '정규 포맷'),
             count($entries),
             CsrfService::input(),
             $hidden,
-            $rows
+            $rows,
+            $workplaceField
         );
     }
 
@@ -2633,7 +2796,7 @@ final class WebController
      * @param array<int, array<string, mixed>> $entries
      * @param array<string, mixed> $summary
      */
-    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary, string $shareSummaryText, string $payrollPanel): string
+    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary, string $shareSummaryText, string $payrollPanel, string $filterField): string
     {
         $returnTo = '/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
 
@@ -2646,6 +2809,7 @@ final class WebController
                 <form class="row g-3 align-items-end" method="get" action="/work-entries/search">
                     <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="from">시작일</label><input class="form-control" id="from" type="date" name="from" value="%s" required></div>
                     <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="to">종료일</label><input class="form-control" id="to" type="date" name="to" value="%s" required></div>
+                    %s
                     <div class="col-12 col-sm-12 col-lg-2"><button class="btn btn-primary w-100" type="submit">조회</button></div>
                     <div class="col-12 col-lg-4"><div class="btn-group w-100" role="group" aria-label="빠른 기간 선택">%s</div></div>
                 </form>
@@ -2664,6 +2828,7 @@ final class WebController
             $this->exportLinks($from, $to),
             $this->h($from),
             $this->h($to),
+            $filterField,
             $this->periodPresetLinks($from, $to),
             $this->summaryCards($summary),
             $payrollPanel,
@@ -2858,14 +3023,16 @@ final class WebController
     /**
      * @param array{start: string, end: string} $times
      */
-    private function workEntryFormFields(string $workDate, array $times, string $breakRulesJson): string
+    private function workEntryFormFields(string $workDate, array $times, string $breakRulesJson, string $workplaceField): string
     {
         return sprintf(
-            '<div class="col-12 col-md-3"><label class="form-label" for="workDate">근무일</label><input class="form-control" id="workDate" type="date" name="workDate" value="%s" required></div>
+            '<div class="col-12">%s</div>
+            <div class="col-12 col-md-3"><label class="form-label" for="workDate">근무일</label><input class="form-control" id="workDate" type="date" name="workDate" value="%s" required></div>
             <div class="col-12 col-md-3">%s</div>
             <div class="col-12 col-md-3">%s</div>
             <div class="col-12 col-md-3">%s</div>
             <div class="col-12"><label class="form-label" for="memo">메모</label><input class="form-control" id="memo" name="memo" maxlength="2000"></div>',
+            $workplaceField,
             $this->h($workDate),
             $this->timeSelectGroup('시작', 'start', substr($times['start'], 0, 2), $this->normalizedFiveMinute(substr($times['start'], 3, 2))),
             $this->timeSelectGroup('종료', 'end', substr($times['end'], 0, 2), $this->normalizedFiveMinute(substr($times['end'], 3, 2))),
@@ -3044,7 +3211,7 @@ HTML;
     /**
      * @param array<string, mixed> $entry
      */
-    private function editWorkEntryPage(array $entry, string $returnTo, string $breakRulesJson): string
+    private function editWorkEntryPage(array $entry, string $returnTo, string $breakRulesJson, string $workplaceField): string
     {
         $date = (string)$entry['work_date'];
         [$startHour, $startMinute] = $this->timeParts((string)$entry['start_at']);
@@ -3058,6 +3225,7 @@ HTML;
             <form class="border rounded-2 bg-white p-3 row g-3" method="post" action="/work-entries/%d/edit">
                 %s
                 <input type="hidden" name="returnTo" value="%s">
+                <div class="col-12">%s</div>
                 <div class="col-12 col-md-3"><label class="form-label" for="workDate">근무일</label><input class="form-control" id="workDate" type="date" name="workDate" value="%s" required></div>
                 <div class="col-12 col-md-3">%s</div>
                 <div class="col-12 col-md-3">%s</div>
@@ -3070,6 +3238,7 @@ HTML;
             (int)$entry['id'],
             CsrfService::input(),
             $this->h($returnTo),
+            $workplaceField,
             $this->h($date),
             $this->timeSelectGroup('시작', 'start', $startHour, $this->normalizedFiveMinute($startMinute)),
             $this->timeSelectGroup('종료', 'end', $endHour, $this->normalizedFiveMinute($endMinute)),
@@ -3117,6 +3286,7 @@ HTML;
             'endAt' => $workDate . ' ' . $this->timeFromPayload($payload, 'end', 'endTime'),
             'breakMinutes' => (int)($payload['breakMinutes'] ?? 0),
             'memo' => isset($payload['memo']) ? (string)$payload['memo'] : null,
+            'workplaceId' => $payload['workplaceId'] ?? null,
         ];
     }
 
@@ -3145,6 +3315,7 @@ HTML;
                 'endAt' => $this->stringInput($row, 'endAt'),
                 'breakMinutes' => isset($row['breakMinutes']) ? (int)$row['breakMinutes'] : 0,
                 'memo' => isset($row['memo']) ? (string)$row['memo'] : null,
+                'workplaceId' => $payload['workplaceId'] ?? null,
             ];
         }
 
@@ -3314,6 +3485,7 @@ HTML;
             '/work-entries',
             '/notification-settings',
             '/payroll-settings',
+            '/workplaces',
             '/support',
         ];
 
@@ -3621,7 +3793,7 @@ HTML;
 
     private function showMobileActionBar(string $path): bool
     {
-        foreach (['/work-entries', '/notification-settings', '/payroll-settings', '/support', '/admin'] as $prefix) {
+        foreach (['/work-entries', '/notification-settings', '/payroll-settings', '/workplaces', '/support', '/admin'] as $prefix) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
                 return true;
             }

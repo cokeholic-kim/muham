@@ -20,6 +20,10 @@ require_once __DIR__ . '/app/Services/TelegramService.php';
 require_once __DIR__ . '/app/Services/WebhookRequestLogService.php';
 require_once __DIR__ . '/app/Services/WebhookService.php';
 require_once __DIR__ . '/app/Services/WorkEntryService.php';
+require_once __DIR__ . '/app/Dto/Workplace.php';
+require_once __DIR__ . '/app/Repositories/WorkplaceRepository.php';
+require_once __DIR__ . '/app/Services/WorkplaceService.php';
+require_once __DIR__ . '/app/Views/WorkplaceView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -68,12 +72,14 @@ use App\Repositories\PayrollPolicyRepository;
 use App\Repositories\PayrollSettingRepository;
 use App\Repositories\PayrollWageRateRepository;
 use App\Repositories\WorkPolicyRepository;
+use App\Repositories\WorkplaceRepository;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
 use App\Services\PremiumPayCalculator;
 use App\Services\PayrollService;
 use App\Services\WorkClockService;
+use App\Services\WorkplaceService;
 use App\Services\RememberMeService;
 use App\Services\SessionService;
 use App\Services\SupportInquiryService;
@@ -84,6 +90,7 @@ use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
 use App\Views\WorkClockView;
+use App\Views\WorkplaceView;
 use App\Views\WorkCalendarView;
 use App\Views\WorkEntryExportView;
 
@@ -205,7 +212,7 @@ function requestContext(): array
  *
  * @param array<string, string|null> $requestContext
  */
-function buildPayrollService(AuditLogService $auditLogService, WorkEntryService $workEntryService, array $requestContext): PayrollService
+function buildPayrollService(AuditLogService $auditLogService, WorkEntryService $workEntryService, WorkplaceService $workplaceService, array $requestContext): PayrollService
 {
     return new PayrollService(
         new PayrollSettingRepository(),
@@ -214,6 +221,7 @@ function buildPayrollService(AuditLogService $auditLogService, WorkEntryService 
         new PayrollWageRateRepository(),
         new PayrollCalculator(new PremiumPayCalculator()),
         $workEntryService,
+        $workplaceService,
         $auditLogService,
         $requestContext
     );
@@ -222,7 +230,8 @@ function buildPayrollService(AuditLogService $auditLogService, WorkEntryService 
 if (str_starts_with($path, '/api/')) {
     $auditLogService = new AuditLogService();
     $requestContext = requestContext();
-    $apiWorkEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
+    $apiWorkplaceService = new WorkplaceService(new WorkplaceRepository(), $auditLogService, $requestContext);
+    $apiWorkEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $apiWorkplaceService, $requestContext);
     $webhookController = new WebhookController(
         new WebhookService(
             $auditLogService,
@@ -230,7 +239,7 @@ if (str_starts_with($path, '/api/')) {
             new DiscordService(),
             new NotificationSettingService(),
             $requestContext,
-            buildPayrollService($auditLogService, $apiWorkEntryService, $requestContext)
+            buildPayrollService($auditLogService, $apiWorkEntryService, $apiWorkplaceService, $requestContext)
         )
     );
     $webhookRequestLogService = new WebhookRequestLogService();
@@ -320,8 +329,9 @@ $requestContext = requestContext();
 $aiUsageService = new AiUsageService();
 $appSettingService = new AppSettingService();
 $notificationSettingService = new NotificationSettingService();
-$workEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
-$payrollService = buildPayrollService($auditLogService, $workEntryService, $requestContext);
+$workplaceService = new WorkplaceService(new WorkplaceRepository(), $auditLogService, $requestContext);
+$workEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $workplaceService, $requestContext);
+$payrollService = buildPayrollService($auditLogService, $workEntryService, $workplaceService, $requestContext);
 $webhookService = new WebhookService(
     $auditLogService,
     new TelegramService(),
@@ -343,10 +353,12 @@ $webController = new WebController(
     $webhookService,
     $payrollService,
     new PayrollView(),
-    new WorkClockService(new WorkClockRepository(), $workEntryService, $auditLogService, $requestContext),
+    new WorkClockService(new WorkClockRepository(), $workEntryService, $workplaceService, $auditLogService, $requestContext),
     new WorkClockView(),
     new WorkCalendarView(),
-    new WorkEntryExportView()
+    new WorkEntryExportView(),
+    $workplaceService,
+    new WorkplaceView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -463,8 +475,24 @@ if ($path === '/notification-settings/send' && $method === 'POST') {
     $webController->sendNotificationNow($_POST);
 }
 
+if ($path === '/workplaces' && $routeMethod === 'GET') {
+    $webController->workplacesPage();
+}
+
+if ($path === '/workplaces' && $method === 'POST') {
+    $webController->createWorkplace($_POST);
+}
+
+if (preg_match('#^/workplaces/([1-9][0-9]*)/rename$#', $path, $matches) === 1 && $method === 'POST') {
+    $webController->renameWorkplace((int)$matches[1], $_POST);
+}
+
+if (preg_match('#^/workplaces/([1-9][0-9]*)/delete$#', $path, $matches) === 1 && $method === 'POST') {
+    $webController->deleteWorkplace((int)$matches[1], $_POST);
+}
+
 if ($path === '/payroll-settings' && $routeMethod === 'GET') {
-    $webController->payrollSettingsForm();
+    $webController->payrollSettingsForm($_GET);
 }
 
 if ($path === '/payroll-settings' && $method === 'POST') {

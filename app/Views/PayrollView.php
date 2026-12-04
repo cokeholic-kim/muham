@@ -10,6 +10,7 @@ use App\Dto\PayrollPolicy;
 use App\Dto\PayrollSetting;
 use App\Dto\PayrollWageRate;
 use App\Dto\PayrollWageSchedule;
+use App\Dto\Workplace;
 
 final class PayrollView
 {
@@ -20,10 +21,37 @@ final class PayrollView
         PayrollSetting::DEDUCTION_SOCIAL_INSURANCE => ['4대보험', '국민연금·건강·장기요양·고용보험 근로자 부담분'],
     ];
 
-    public function estimatePanel(?PayrollEstimate $estimate, string $title): string
+    /**
+     * 근무지가 1곳이면 단일 패널, 여러 곳이면 합계와 근무지별 내역을 함께 보여 준다.
+     *
+     * @param array<int, array{workplace: Workplace, estimate: ?PayrollEstimate}> $items
+     */
+    public function estimatePanels(array $items, string $title): string
+    {
+        if (count($items) === 1) {
+            return $this->estimatePanel($items[0]['estimate'], $title, $this->settingsPath($items[0]['workplace']));
+        }
+
+        $estimates = array_values(array_filter(array_column($items, 'estimate')));
+
+        return sprintf(
+            '<section class="border rounded-2 bg-white p-3 mb-3" aria-label="%1$s">
+                %2$s%3$s
+                <div class="row g-3 mb-3">%4$s</div>
+                <div class="list-group">%5$s</div>
+            </section>',
+            $this->h($title),
+            $this->panelHeader($title, sprintf('근무지 %d곳 합계 · 저장된 근무 기록 기준 추정치', count($items)), '급여 설정', 'btn-outline-secondary', self::SETTINGS_PATH),
+            $this->belowMinimumAlert($items),
+            $this->totalCards($this->sumOf($estimates, 'grossPay'), $this->sumOf($estimates, 'totalDeduction'), $this->sumOf($estimates, 'netPay')),
+            implode('', array_map(fn (array $item): string => $this->workplaceDetail($item['workplace'], $item['estimate']), $items))
+        );
+    }
+
+    public function estimatePanel(?PayrollEstimate $estimate, string $title, string $settingsPath = self::SETTINGS_PATH): string
     {
         if ($estimate === null) {
-            return $this->emptyPanel($title);
+            return $this->emptyPanel($title, $settingsPath);
         }
 
         return sprintf(
@@ -33,43 +61,132 @@ final class PayrollView
                 %5$s
             </section>',
             $this->h($title),
-            $this->panelHeader($title, sprintf('%s ~ %s · 저장된 근무 기록 기준 추정치', $estimate->from, $estimate->to)),
-            $this->minimumWageWarning($estimate),
-            $this->totalCards($estimate),
+            $this->panelHeader($title, sprintf('%s ~ %s · 저장된 근무 기록 기준 추정치', $estimate->from, $estimate->to), '급여 설정', 'btn-outline-secondary', $settingsPath),
+            $estimate->belowMinimumWage ? $this->minimumWageAlert() : '',
+            $this->totalCards($estimate->grossPay(), $estimate->totalDeduction(), $estimate->netPay()),
             $this->lineItemDetails($estimate)
         );
     }
 
     /**
+     * @param array<int, Workplace> $workplaces
      * @param array<int, PayrollAdjustment> $adjustments
      */
-    public function settingsPage(?PayrollSetting $setting, PayrollWageSchedule $schedule, array $adjustments, PayrollPolicy $policy, string $csrfInput): string
-    {
+    public function settingsPage(
+        array $workplaces,
+        Workplace $workplace,
+        ?PayrollSetting $setting,
+        PayrollWageSchedule $schedule,
+        array $adjustments,
+        PayrollPolicy $policy,
+        string $csrfInput
+    ): string {
+        $formHidden = $csrfInput . sprintf('<input type="hidden" name="workplaceId" value="%d">', $workplace->id);
+
         return sprintf(
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">시급과 공제 방식을 저장하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+            '<div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
+                <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">%s · 시급과 공제 방식을 저장하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
+                <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/workplaces">근무지 관리</a><a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
             </div>
-            %s%s%s
+            %s%s%s%s
             <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 가산수당은 일요일을 주휴일로 보고 계산하며, 공휴일·비과세 항목·보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
-            $this->settingForm($setting, $schedule, $policy, $csrfInput),
-            $this->wageHistorySection($schedule, $csrfInput),
-            $this->adjustmentSection($adjustments, $csrfInput)
+            $this->h($workplace->name),
+            $this->workplaceTabs($workplaces, $workplace),
+            $this->settingForm($setting, $schedule, $policy, $formHidden),
+            $this->wageHistorySection($schedule, $formHidden),
+            $this->adjustmentSection($adjustments, $formHidden)
         );
     }
 
-    private function emptyPanel(string $title): string
+    /**
+     * @param array<int, Workplace> $workplaces
+     */
+    private function workplaceTabs(array $workplaces, Workplace $current): string
+    {
+        if (count($workplaces) <= 1) {
+            return '';
+        }
+
+        $tabs = '';
+
+        foreach ($workplaces as $workplace) {
+            $tabs .= sprintf(
+                '<li class="nav-item"><a class="nav-link%s" href="%s">%s</a></li>',
+                $workplace->id === $current->id ? ' active' : '',
+                $this->h($this->settingsPath($workplace)),
+                $this->h($workplace->name)
+            );
+        }
+
+        return '<ul class="nav nav-pills mb-3" aria-label="근무지 선택">' . $tabs . '</ul>';
+    }
+
+    private function workplaceDetail(Workplace $workplace, ?PayrollEstimate $estimate): string
+    {
+        if ($estimate === null) {
+            return sprintf(
+                '<div class="list-group-item d-flex justify-content-between align-items-center gap-2"><span>%s <span class="small text-secondary">시급 미설정</span></span><a class="btn btn-sm btn-primary" href="%s">시급 입력하기</a></div>',
+                $this->h($workplace->name),
+                $this->h($this->settingsPath($workplace))
+            );
+        }
+
+        return sprintf(
+            '<details class="list-group-item"><summary class="d-flex justify-content-between gap-2"><span>%s</span><span class="fw-semibold">%s</span></summary>
+                <div class="table-responsive mt-2"><table class="table table-sm align-middle mb-2"><tbody>%s%s</tbody></table></div>
+                <a class="btn btn-sm btn-outline-secondary" href="%s">이 근무지 급여 설정</a>
+            </details>',
+            $this->h($workplace->name),
+            $this->h('실수령 ' . $this->won($estimate->netPay())),
+            $this->lineItemRows($estimate->earnings),
+            $this->lineItemRows($estimate->deductions),
+            $this->h($this->settingsPath($workplace))
+        );
+    }
+
+    private function settingsPath(Workplace $workplace): string
+    {
+        return self::SETTINGS_PATH . '?workplace=' . $workplace->id;
+    }
+
+    /**
+     * @param array<int, PayrollEstimate> $estimates
+     */
+    private function sumOf(array $estimates, string $method): int
+    {
+        return array_sum(array_map(fn (PayrollEstimate $estimate): int => $estimate->{$method}(), $estimates));
+    }
+
+    /**
+     * 최저시급 미만 근무지가 있으면 어느 근무지인지 이름을 붙여 경고한다.
+     *
+     * @param array<int, array{workplace: Workplace, estimate: ?PayrollEstimate}> $items
+     */
+    private function belowMinimumAlert(array $items): string
+    {
+        $names = [];
+
+        foreach ($items as $item) {
+            if ($item['estimate']?->belowMinimumWage) {
+                $names[] = $item['workplace']->name;
+            }
+        }
+
+        return $names === [] ? '' : $this->minimumWageAlert(implode(', ', $names));
+    }
+
+    private function emptyPanel(string $title, string $settingsPath): string
     {
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-3">
                 %s
                 <p class="text-secondary mb-0">시급을 입력하면 근무 기록을 바탕으로 예상 급여를 보여 드립니다.</p>
             </section>',
-            $this->panelHeader($title, '아직 시급이 설정되지 않았습니다.', '시급 입력하기', 'btn-primary')
+            $this->panelHeader($title, '아직 시급이 설정되지 않았습니다.', '시급 입력하기', 'btn-primary', $settingsPath)
         );
     }
 
-    private function panelHeader(string $title, string $subtitle, string $actionLabel = '급여 설정', string $actionClass = 'btn-outline-secondary'): string
+    private function panelHeader(string $title, string $subtitle, string $actionLabel, string $actionClass, string $settingsPath): string
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
@@ -79,26 +196,24 @@ final class PayrollView
             $this->h($title),
             $this->h($subtitle),
             $this->h($actionClass),
-            self::SETTINGS_PATH,
+            $this->h($settingsPath),
             $this->h($actionLabel)
         );
     }
 
-    private function minimumWageWarning(PayrollEstimate $estimate): string
+    private function minimumWageAlert(string $workplaceNames = ''): string
     {
-        if (!$estimate->belowMinimumWage) {
-            return '';
-        }
+        $prefix = $workplaceNames === '' ? '' : $this->h($workplaceNames) . ': ';
 
-        return '<div class="alert alert-warning py-2 small" role="alert">입력한 시급이 올해 최저시급보다 낮습니다. 시급을 다시 확인해 주세요.</div>';
+        return '<div class="alert alert-warning py-2 small" role="alert">' . $prefix . '입력한 시급이 올해 최저시급보다 낮습니다. 시급을 다시 확인해 주세요.</div>';
     }
 
-    private function totalCards(PayrollEstimate $estimate): string
+    private function totalCards(int $gross, int $deduction, int $net): string
     {
         $cards = [
-            ['지급 합계', $estimate->grossPay(), 'text-body'],
-            ['공제 합계', -$estimate->totalDeduction(), 'text-danger'],
-            ['예상 실수령액', $estimate->netPay(), 'text-primary'],
+            ['지급 합계', $gross, 'text-body'],
+            ['공제 합계', -$deduction, 'text-danger'],
+            ['예상 실수령액', $net, 'text-primary'],
         ];
         $html = '';
 

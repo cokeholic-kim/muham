@@ -19,6 +19,7 @@ final class WorkClockService
     public function __construct(
         private readonly WorkClockRepository $clockRepository,
         private readonly WorkEntryService $workEntryService,
+        private readonly WorkplaceService $workplaceService,
         private readonly AuditLogService $auditLogService,
         /** @var array<string, string|null> */
         private readonly array $requestContext
@@ -36,16 +37,17 @@ final class WorkClockService
     /**
      * @param array<string, mixed> $actor
      */
-    public function clockIn(array $actor): WorkClock
+    public function clockIn(array $actor, mixed $workplaceId = null): WorkClock
     {
         $userId = (int)$actor['id'];
 
-        return Database::transaction(function (PDO $pdo) use ($userId): WorkClock {
+        return Database::transaction(function (PDO $pdo) use ($userId, $workplaceId): WorkClock {
             if ($this->clockRepository->findRunningForUpdate($pdo, $userId) !== null) {
                 throw new InvalidArgumentException('이미 출근 중입니다. 퇴근 또는 출근 취소를 먼저 해 주세요.');
             }
 
-            $clock = $this->clockRepository->insertRunning($pdo, $userId, $this->now()->format(self::DATETIME_FORMAT));
+            $resolvedWorkplaceId = $this->workplaceService->resolveId($pdo, $userId, $workplaceId);
+            $clock = $this->clockRepository->insertRunning($pdo, $userId, $resolvedWorkplaceId, $this->now()->format(self::DATETIME_FORMAT));
             $this->audit($pdo, $userId, 'clock_in', $clock->id, null, $clock->toArray());
 
             return $clock;
@@ -114,6 +116,7 @@ final class WorkClockService
             'endAt' => $endedAt->format(self::DATETIME_FORMAT),
             'breakMinutes' => $this->workEntryService->breakTimePolicy()->suggestedBreak($spanMinutes),
             'memo' => null,
+            'workplaceId' => $clock->workplaceId,
         ];
     }
 

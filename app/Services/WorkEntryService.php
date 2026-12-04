@@ -16,6 +16,7 @@ final class WorkEntryService
     public function __construct(
         private readonly AuditLogService $auditLogService,
         private readonly WorkPolicyRepository $workPolicyRepository,
+        private readonly WorkplaceService $workplaceService,
         /** @var array<string, string|null> */
         private readonly array $requestContext
     ) {
@@ -39,6 +40,7 @@ final class WorkEntryService
             $statement = $pdo->prepare(
                 'INSERT INTO work_entries (
                     user_id,
+                    workplace_id,
                     work_date,
                     start_at,
                     end_at,
@@ -51,6 +53,7 @@ final class WorkEntryService
                     updated_by
                 ) VALUES (
                     :user_id,
+                    :workplace_id,
                     :work_date,
                     :start_at,
                     :end_at,
@@ -66,6 +69,7 @@ final class WorkEntryService
 
             $statement->execute([
                 'user_id' => $targetUserId,
+                'workplace_id' => $this->workplaceService->resolveId($pdo, $targetUserId, $entry['workplace_input']),
                 'work_date' => $entry['work_date'],
                 'start_at' => $entry['start_at'],
                 'end_at' => $entry['end_at'],
@@ -135,6 +139,7 @@ final class WorkEntryService
                 $statement = $pdo->prepare(
                     'INSERT INTO work_entries (
                         user_id,
+                        workplace_id,
                         work_date,
                         start_at,
                         end_at,
@@ -147,6 +152,7 @@ final class WorkEntryService
                         updated_by
                     ) VALUES (
                         :user_id,
+                        :workplace_id,
                         :work_date,
                         :start_at,
                         :end_at,
@@ -162,6 +168,7 @@ final class WorkEntryService
 
                 $statement->execute([
                     'user_id' => $targetUserId,
+                    'workplace_id' => $this->workplaceService->resolveId($pdo, $targetUserId, $entry['workplace_input']),
                     'work_date' => $entry['work_date'],
                     'start_at' => $entry['start_at'],
                     'end_at' => $entry['end_at'],
@@ -211,11 +218,18 @@ final class WorkEntryService
     {
         $targetUserId = $this->resolveTargetUserId($actor, $query['userId'] ?? null);
         [$from, $to] = $this->period($query);
+        $workplaceId = isset($query['workplaceId']) && $query['workplaceId'] !== '' ? (int)$query['workplaceId'] : null;
+        $parameters = ['user_id' => $targetUserId, 'status' => 'active', 'from_date' => $from, 'to_date' => $to];
+
+        if ($workplaceId !== null) {
+            $parameters['workplace_id'] = $workplaceId;
+        }
 
         return Database::fetchAll(
             'SELECT
                 id,
                 user_id,
+                workplace_id,
                 work_date,
                 start_at,
                 end_at,
@@ -233,14 +247,10 @@ final class WorkEntryService
             WHERE user_id = :user_id
               AND status = :status
               AND deleted_at IS NULL
-              AND work_date BETWEEN :from_date AND :to_date
-            ORDER BY work_date ASC, start_at ASC, id ASC',
-            [
-                'user_id' => $targetUserId,
-                'status' => 'active',
-                'from_date' => $from,
-                'to_date' => $to,
-            ]
+              AND work_date BETWEEN :from_date AND :to_date'
+            . $this->workplaceCondition($workplaceId, !empty($query['includeUnassigned']))
+            . ' ORDER BY work_date ASC, start_at ASC, id ASC',
+            $parameters
         );
     }
 
@@ -257,6 +267,7 @@ final class WorkEntryService
             'SELECT
                 id,
                 user_id,
+                workplace_id,
                 work_date,
                 start_at,
                 end_at,
@@ -283,6 +294,18 @@ final class WorkEntryService
         );
     }
 
+    /**
+     * 근무지 필터 조건. 기본 근무지는 근무지가 비어 있는 기록(직접 DB 입력 등)도 함께 포함한다.
+     */
+    private function workplaceCondition(?int $workplaceId, bool $includeUnassigned): string
+    {
+        if ($workplaceId === null) {
+            return '';
+        }
+
+        return $includeUnassigned ? ' AND (workplace_id = :workplace_id OR workplace_id IS NULL)' : ' AND workplace_id = :workplace_id';
+    }
+
     public function breakTimePolicy(): BreakTimePolicy
     {
         return $this->workPolicyRepository->breakTimePolicy();
@@ -292,7 +315,7 @@ final class WorkEntryService
      * 입력 폼 기본 시간으로 쓰기 위해 가장 최근 근무 기록의 시작·종료 시각(HH:MM)을 돌려준다.
      *
      * @param array<string, mixed> $actor
-     * @return array{start: string, end: string}|null
+     * @return array{start: string, end: string, workplaceId: int}|null
      */
     public function lastEntryTimes(array $actor): ?array
     {
@@ -302,7 +325,11 @@ final class WorkEntryService
             return null;
         }
 
-        return ['start' => substr((string)$latest['start_at'], 11, 5), 'end' => substr((string)$latest['end_at'], 11, 5)];
+        return [
+            'start' => substr((string)$latest['start_at'], 11, 5),
+            'end' => substr((string)$latest['end_at'], 11, 5),
+            'workplaceId' => (int)($latest['workplace_id'] ?? 0),
+        ];
     }
 
     /**
@@ -382,6 +409,7 @@ final class WorkEntryService
                 'endAt' => $payload['endAt'] ?? $before['end_at'],
                 'breakMinutes' => $payload['breakMinutes'] ?? $before['break_minutes'],
                 'memo' => array_key_exists('memo', $payload) ? $payload['memo'] : $before['memo'],
+                'workplaceId' => array_key_exists('workplaceId', $payload) ? $payload['workplaceId'] : $before['workplace_id'],
             ];
             $entry = $this->buildEntryData($merged, (int)$before['user_id']);
 
@@ -389,7 +417,8 @@ final class WorkEntryService
 
             $statement = $pdo->prepare(
                 'UPDATE work_entries
-                SET work_date = :work_date,
+                SET workplace_id = :workplace_id,
+                    work_date = :work_date,
                     start_at = :start_at,
                     end_at = :end_at,
                     break_minutes = :break_minutes,
@@ -401,6 +430,7 @@ final class WorkEntryService
             );
 
             $statement->execute([
+                'workplace_id' => $this->workplaceService->resolveId($pdo, (int)$before['user_id'], $entry['workplace_input']),
                 'work_date' => $entry['work_date'],
                 'start_at' => $entry['start_at'],
                 'end_at' => $entry['end_at'],
@@ -540,6 +570,7 @@ final class WorkEntryService
             'break_minutes' => $breakMinutes,
             'work_minutes' => $totalMinutes - $breakMinutes,
             'memo' => $this->nullableString($payload['memo'] ?? null, 2000, 'memo'),
+            'workplace_input' => $payload['workplaceId'] ?? null,
         ];
     }
 
@@ -618,6 +649,7 @@ final class WorkEntryService
         $sql = 'SELECT
                 id,
                 user_id,
+                workplace_id,
                 work_date,
                 start_at,
                 end_at,

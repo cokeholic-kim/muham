@@ -11,6 +11,7 @@ final class PayrollWageRate
     public function __construct(
         public readonly ?int $id,
         public readonly int $userId,
+        public readonly int $workplaceId,
         public readonly int $hourlyWage,
         public readonly string $effectiveFrom
     ) {
@@ -21,7 +22,7 @@ final class PayrollWageRate
      */
     public static function fromRow(array $row): self
     {
-        return new self((int)$row['id'], (int)$row['user_id'], (int)$row['hourly_wage'], (string)$row['effective_from']);
+        return new self((int)$row['id'], (int)$row['user_id'], (int)$row['workplace_id'], (int)$row['hourly_wage'], (string)$row['effective_from']);
     }
 
     public function isBase(): bool
@@ -37,6 +38,7 @@ final class PayrollWageRate
         return [
             'id' => $this->id,
             'user_id' => $this->userId,
+            'workplace_id' => $this->workplaceId,
             'hourly_wage' => $this->hourlyWage,
             'effective_from' => $this->effectiveFrom,
         ];

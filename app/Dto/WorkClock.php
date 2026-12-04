@@ -14,6 +14,7 @@ final class WorkClock
     public function __construct(
         public readonly int $id,
         public readonly int $userId,
+        public readonly ?int $workplaceId,
         public readonly string $startedAt,
         public readonly string $status
     ) {
@@ -24,7 +25,9 @@ final class WorkClock
      */
     public static function fromRow(array $row): self
     {
-        return new self((int)$row['id'], (int)$row['user_id'], (string)$row['started_at'], (string)$row['status']);
+        $workplaceId = $row['workplace_id'] ?? null;
+
+        return new self((int)$row['id'], (int)$row['user_id'], $workplaceId === null ? null : (int)$workplaceId, (string)$row['started_at'], (string)$row['status']);
     }
 
     public function elapsedMinutes(DateTimeImmutable $now): int
@@ -37,6 +40,6 @@ final class WorkClock
      */
     public function toArray(): array
     {
-        return ['id' => $this->id, 'user_id' => $this->userId, 'started_at' => $this->startedAt, 'status' => $this->status];
+        return ['id' => $this->id, 'user_id' => $this->userId, 'workplace_id' => $this->workplaceId, 'started_at' => $this->startedAt, 'status' => $this->status];
     }
 }

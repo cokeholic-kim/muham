@@ -9,7 +9,7 @@ use PDO;
 
 final class WorkClockRepository
 {
-    private const COLUMNS = 'id, user_id, started_at, status';
+    private const COLUMNS = 'id, user_id, workplace_id, started_at, status';
     private const RUNNING_FLAG = 1;
 
     public function findRunning(int $userId): ?WorkClock
@@ -33,19 +33,20 @@ final class WorkClockRepository
         return is_array($row) ? WorkClock::fromRow($row) : null;
     }
 
-    public function insertRunning(PDO $pdo, int $userId, string $startedAt): WorkClock
+    public function insertRunning(PDO $pdo, int $userId, int $workplaceId, string $startedAt): WorkClock
     {
         $statement = $pdo->prepare(
-            'INSERT INTO work_clocks (user_id, started_at, status, running_flag) VALUES (:user_id, :started_at, :status, :running_flag)'
+            'INSERT INTO work_clocks (user_id, workplace_id, started_at, status, running_flag) VALUES (:user_id, :workplace_id, :started_at, :status, :running_flag)'
         );
         $statement->execute([
             'user_id' => $userId,
+            'workplace_id' => $workplaceId,
             'started_at' => $startedAt,
             'status' => WorkClock::STATUS_RUNNING,
             'running_flag' => self::RUNNING_FLAG,
         ]);
 
-        return new WorkClock((int)$pdo->lastInsertId(), $userId, $startedAt, WorkClock::STATUS_RUNNING);
+        return new WorkClock((int)$pdo->lastInsertId(), $userId, $workplaceId, $startedAt, WorkClock::STATUS_RUNNING);
     }
 
     /**

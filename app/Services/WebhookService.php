@@ -5,6 +5,7 @@ namespace App\Services;
 
 use App\Config\Env;
 use App\Database\Database;
+use App\Dto\PayrollEstimate;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PDO;
@@ -734,22 +735,23 @@ final class WebhookService
     {
         try {
             $actor = ['id' => (int)$summary['user_id'], 'role' => 'user', 'name' => (string)$summary['name']];
-            $estimate = $this->payrollService->estimate($actor, (string)$summary['from'], (string)$summary['to']);
+            $estimates = array_values(array_filter(array_column($this->payrollService->estimates($actor, (string)$summary['from'], (string)$summary['to']), 'estimate')));
         } catch (Throwable $e) {
             error_log('[webhook-payroll] ' . $e->getMessage());
 
             return '';
         }
 
-        if ($estimate === null) {
+        if ($estimates === []) {
             return '';
         }
 
+        // 근무지가 여러 곳이면 시급을 설정한 근무지의 합계를 보낸다
         return sprintf(
             "\n\n[예상 급여(참고)]\n지급 합계: %s원\n공제 합계: %s원\n예상 실수령액: %s원",
-            number_format($estimate->grossPay()),
-            number_format($estimate->totalDeduction()),
-            number_format($estimate->netPay())
+            number_format(array_sum(array_map(fn (PayrollEstimate $estimate): int => $estimate->grossPay(), $estimates))),
+            number_format(array_sum(array_map(fn (PayrollEstimate $estimate): int => $estimate->totalDeduction(), $estimates))),
+            number_format(array_sum(array_map(fn (PayrollEstimate $estimate): int => $estimate->netPay(), $estimates)))
         );
     }
 
