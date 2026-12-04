@@ -1,0 +1,90 @@
+# 공유호스팅(닷홈) FTP 배포
+#   html/  <- 저장소 루트 (서버의 .env, logs/, vendor/ 는 건드리지 않음)
+#
+# 접속 정보는 FTP_* Secrets 가 있으면 그것을, 없으면 기존 SSH_* Secrets 를 사용함 (닷홈은 SSH/FTP 계정이 같음)
+#   FTP_SERVER   ← 없으면 SSH_HOST
+#   FTP_USERNAME ← 없으면 SSH_USER
+#   FTP_PASSWORD ← 없으면 SSH_PASSWORD
+# 선택 Variables: FTP_BASE_DIR(기본 html/), FTP_PORT(기본 21), FTP_PROTOCOL(기본 ftp)
+#
+# 주의: DB 마이그레이션(migrations/*.sql)은 자동 적용되지 않으므로 배포 전에 운영 DB 에 직접 적용해야 함
+name: FTP 서버 배포
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ftp-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PHP_VERSION: '8.4'
+
+jobs:
+  lint:
+    name: PHP 문법 검사
+    runs-on: ubuntu-latest
+    steps:
+      - name: 소스코드 체크아웃
+        uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: none
+
+      - name: php -l
+        run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+
+  deploy:
+    name: FTP 업로드
+    needs: lint
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER || secrets.SSH_HOST }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME || secrets.SSH_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || secrets.SSH_PASSWORD }}
+      FTP_BASE_DIR: ${{ vars.FTP_BASE_DIR || 'html/' }}
+
+    steps:
+      - name: 배포 Secret 확인
+        run: |
+          test -n "$FTP_SERVER" || { echo "FTP_SERVER(또는 SSH_HOST) Secret 이 없습니다." >&2; exit 1; }
+          test -n "$FTP_USERNAME" || { echo "FTP_USERNAME(또는 SSH_USER) Secret 이 없습니다." >&2; exit 1; }
+          test -n "$FTP_PASSWORD" || { echo "FTP_PASSWORD(또는 SSH_PASSWORD) Secret 이 없습니다." >&2; exit 1; }
+
+      - name: 소스코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: 업로드 - html/
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ env.FTP_SERVER }}
+          username: ${{ env.FTP_USERNAME }}
+          password: ${{ env.FTP_PASSWORD }}
+          port: ${{ vars.FTP_PORT || 21 }}
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftp' }}
+          local-dir: ./
+          server-dir: ${{ env.FTP_BASE_DIR }}
+          # 제외 대상은 업로드하지 않고, 서버에 있어도 삭제하지 않음
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            .env
+            .agents/**
+            .codex/**
+            .playwright-mcp/**
+            docs/**
+            docker/**
+            docker-compose.yml
+            Dockerfile
+            .dockerignore
+            logs/**
+            vendor/**
+            AGENTS.md
