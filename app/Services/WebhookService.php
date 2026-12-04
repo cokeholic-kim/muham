@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use PDO;
 use RuntimeException;
+use Throwable;
 
 final class WebhookService
 {
@@ -20,7 +21,8 @@ final class WebhookService
         private readonly DiscordService $discordService,
         private readonly NotificationSettingService $notificationSettingService,
         /** @var array<string, string|null> */
-        private readonly array $requestContext
+        private readonly array $requestContext,
+        private readonly PayrollService $payrollService
     ) {
     }
 
@@ -720,7 +722,35 @@ final class WebhookService
             date('Y-m-d H:i:s')
         );
 
-        return $message . "\n\n[근거 기록]\n" . $this->detailLines($summary['daily_entries'] ?? []);
+        return $message . $this->payrollLines($summary) . "\n\n[근거 기록]\n" . $this->detailLines($summary['daily_entries'] ?? []);
+    }
+
+    /**
+     * 시급을 설정한 사용자에게만 예상 급여 요약을 덧붙인다. 계산 실패는 알림 발송을 막지 않는다.
+     *
+     * @param array<string, mixed> $summary
+     */
+    private function payrollLines(array $summary): string
+    {
+        try {
+            $actor = ['id' => (int)$summary['user_id'], 'role' => 'user', 'name' => (string)$summary['name']];
+            $estimate = $this->payrollService->estimate($actor, (string)$summary['from'], (string)$summary['to']);
+        } catch (Throwable $e) {
+            error_log('[webhook-payroll] ' . $e->getMessage());
+
+            return '';
+        }
+
+        if ($estimate === null) {
+            return '';
+        }
+
+        return sprintf(
+            "\n\n[예상 급여(참고)]\n지급 합계: %s원\n공제 합계: %s원\n예상 실수령액: %s원",
+            number_format($estimate->grossPay()),
+            number_format($estimate->totalDeduction()),
+            number_format($estimate->netPay())
+        );
     }
 
     /**

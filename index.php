@@ -198,16 +198,37 @@ function requestContext(): array
     ];
 }
 
+/**
+ * 화면과 웹훅 API가 같은 급여 계산 구성을 쓰도록 한곳에서 조립한다.
+ *
+ * @param array<string, string|null> $requestContext
+ */
+function buildPayrollService(AuditLogService $auditLogService, WorkEntryService $workEntryService, array $requestContext): PayrollService
+{
+    return new PayrollService(
+        new PayrollSettingRepository(),
+        new PayrollAdjustmentRepository(),
+        new PayrollPolicyRepository(),
+        new PayrollWageRateRepository(),
+        new PayrollCalculator(new PremiumPayCalculator()),
+        $workEntryService,
+        $auditLogService,
+        $requestContext
+    );
+}
+
 if (str_starts_with($path, '/api/')) {
     $auditLogService = new AuditLogService();
     $requestContext = requestContext();
+    $apiWorkEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
     $webhookController = new WebhookController(
         new WebhookService(
             $auditLogService,
             new TelegramService(),
             new DiscordService(),
             new NotificationSettingService(),
-            $requestContext
+            $requestContext,
+            buildPayrollService($auditLogService, $apiWorkEntryService, $requestContext)
         )
     );
     $webhookRequestLogService = new WebhookRequestLogService();
@@ -297,23 +318,15 @@ $requestContext = requestContext();
 $aiUsageService = new AiUsageService();
 $appSettingService = new AppSettingService();
 $notificationSettingService = new NotificationSettingService();
+$workEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
+$payrollService = buildPayrollService($auditLogService, $workEntryService, $requestContext);
 $webhookService = new WebhookService(
     $auditLogService,
     new TelegramService(),
     new DiscordService(),
     $notificationSettingService,
-    $requestContext
-);
-$workEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
-$payrollService = new PayrollService(
-    new PayrollSettingRepository(),
-    new PayrollAdjustmentRepository(),
-    new PayrollPolicyRepository(),
-    new PayrollWageRateRepository(),
-    new PayrollCalculator(new PremiumPayCalculator()),
-    $workEntryService,
-    $auditLogService,
-    $requestContext
+    $requestContext,
+    $payrollService
 );
 $webController = new WebController(
     new AuthController($authService, $authMiddleware, $auditLogService, $loginAttemptService, $rememberMeService, $requestContext),
