@@ -21,6 +21,17 @@ require_once __DIR__ . '/app/Services/WebhookRequestLogService.php';
 require_once __DIR__ . '/app/Services/WebhookService.php';
 require_once __DIR__ . '/app/Services/WorkEntryService.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
+require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
+require_once __DIR__ . '/app/Dto/PayrollSetting.php';
+require_once __DIR__ . '/app/Dto/PayrollAdjustment.php';
+require_once __DIR__ . '/app/Dto/PayrollLineItem.php';
+require_once __DIR__ . '/app/Dto/PayrollEstimate.php';
+require_once __DIR__ . '/app/Repositories/PayrollPolicyRepository.php';
+require_once __DIR__ . '/app/Repositories/PayrollSettingRepository.php';
+require_once __DIR__ . '/app/Repositories/PayrollAdjustmentRepository.php';
+require_once __DIR__ . '/app/Services/PayrollCalculator.php';
+require_once __DIR__ . '/app/Services/PayrollService.php';
+require_once __DIR__ . '/app/Views/PayrollView.php';
 require_once __DIR__ . '/app/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/WebhookController.php';
@@ -39,7 +50,12 @@ use App\Services\AiUsageService;
 use App\Services\AuthService;
 use App\Services\DiscordService;
 use App\Services\LoginAttemptService;
+use App\Repositories\PayrollAdjustmentRepository;
+use App\Repositories\PayrollPolicyRepository;
+use App\Repositories\PayrollSettingRepository;
 use App\Services\NotificationSettingService;
+use App\Services\PayrollCalculator;
+use App\Services\PayrollService;
 use App\Services\RememberMeService;
 use App\Services\SessionService;
 use App\Services\SupportInquiryService;
@@ -48,6 +64,7 @@ use App\Services\WebhookRequestLogService;
 use App\Services\WebhookService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
+use App\Views\PayrollView;
 
 Env::load(__DIR__ . '/.env');
 date_default_timezone_set(Env::get('APP_TIMEZONE', 'Asia/Seoul'));
@@ -268,17 +285,29 @@ $webhookService = new WebhookService(
     $notificationSettingService,
     $requestContext
 );
+$workEntryService = new WorkEntryService($auditLogService, $requestContext);
+$payrollService = new PayrollService(
+    new PayrollSettingRepository(),
+    new PayrollAdjustmentRepository(),
+    new PayrollPolicyRepository(),
+    new PayrollCalculator(),
+    $workEntryService,
+    $auditLogService,
+    $requestContext
+);
 $webController = new WebController(
     new AuthController($authService, $authMiddleware, $auditLogService, $loginAttemptService, $rememberMeService, $requestContext),
     $authMiddleware,
-    new WorkEntryService($auditLogService, $requestContext),
+    $workEntryService,
     new WorkEntryImportService($aiUsageService),
     new AdminAiUserService(),
     $appSettingService,
     $notificationSettingService,
     new SupportInquiryService(new DiscordService(), $appSettingService),
     $auditLogService,
-    $webhookService
+    $webhookService,
+    $payrollService,
+    new PayrollView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -393,6 +422,22 @@ if ($path === '/notification-settings' && $method === 'POST') {
 
 if ($path === '/notification-settings/send' && $method === 'POST') {
     $webController->sendNotificationNow($_POST);
+}
+
+if ($path === '/payroll-settings' && $routeMethod === 'GET') {
+    $webController->payrollSettingsForm();
+}
+
+if ($path === '/payroll-settings' && $method === 'POST') {
+    $webController->savePayrollSettings($_POST);
+}
+
+if ($path === '/payroll-settings/adjustments' && $method === 'POST') {
+    $webController->addPayrollAdjustment($_POST);
+}
+
+if (preg_match('#^/payroll-settings/adjustments/([1-9][0-9]*)/delete$#', $path, $matches) === 1 && $method === 'POST') {
+    $webController->deletePayrollAdjustment((int)$matches[1], $_POST);
 }
 
 if ($path === '/work-entries' && $routeMethod === 'GET') {

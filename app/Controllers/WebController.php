@@ -11,11 +11,13 @@ use App\Services\AppSettingService;
 use App\Services\AuditLogService;
 use App\Services\CsrfService;
 use App\Services\NotificationSettingService;
+use App\Services\PayrollService;
 use App\Services\SessionService;
 use App\Services\SupportInquiryService;
 use App\Services\WebhookService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
+use App\Views\PayrollView;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -32,7 +34,9 @@ final class WebController
         private readonly NotificationSettingService $notificationSettingService,
         private readonly SupportInquiryService $supportInquiryService,
         private readonly AuditLogService $auditLogService,
-        private readonly WebhookService $webhookService
+        private readonly WebhookService $webhookService,
+        private readonly PayrollService $payrollService,
+        private readonly PayrollView $payrollView
     ) {
     }
 
@@ -486,7 +490,8 @@ final class WebController
             $this->flash('danger', $e->getMessage());
         }
 
-        $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting));
+        $payrollPanel = $this->payrollPanel($user, $monthFrom, date('Y-m-t'), '이번 달 예상 급여');
+        $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting, $payrollPanel));
     }
 
     public function createWorkEntryForm(): never
@@ -521,7 +526,98 @@ final class WebController
             $this->flash('danger', $e->getMessage());
         }
 
-        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText));
+        $payrollPanel = $this->payrollPanel($user, $from, $to, '조회 기간 예상 급여');
+        $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText, $payrollPanel));
+    }
+
+    public function payrollSettingsForm(): never
+    {
+        $user = $this->requireWebUser();
+
+        try {
+            $body = $this->payrollView->settingsPage(
+                $this->payrollService->findSetting($user),
+                $this->payrollService->listAdjustments($user),
+                $this->payrollService->policy(),
+                CsrfService::input()
+            );
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/work-entries');
+        }
+
+        $this->render('급여 설정', $body);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function savePayrollSettings(array $payload): never
+    {
+        $this->handlePayrollAction($payload, '급여 설정이 저장되었습니다.', function (array $user) use ($payload): void {
+            $this->payrollService->saveSetting($user, $payload);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function addPayrollAdjustment(array $payload): never
+    {
+        $this->handlePayrollAction($payload, '수당·공제 항목이 추가되었습니다.', function (array $user) use ($payload): void {
+            $this->payrollService->addAdjustment($user, $payload);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function deletePayrollAdjustment(int $id, array $payload): never
+    {
+        $this->handlePayrollAction($payload, '수당·공제 항목을 제외했습니다.', function (array $user) use ($id): void {
+            $this->payrollService->deleteAdjustment($user, $id);
+        });
+    }
+
+    /**
+     * 급여 설정 POST 공통 흐름: 로그인·CSRF 검증 → 작업 실행 → 결과 메시지 → 설정 화면으로 이동
+     *
+     * @param array<string, mixed> $payload
+     * @param callable(array<string, mixed>): void $action
+     */
+    private function handlePayrollAction(array $payload, string $successMessage, callable $action): never
+    {
+        $user = $this->requireWebUser();
+
+        if (!$this->validateCsrf($payload)) {
+            $this->flash('danger', '요청 보안 토큰이 올바르지 않습니다.');
+            $this->redirect('/payroll-settings');
+        }
+
+        try {
+            $action($user);
+            $this->flash('success', $successMessage);
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+        }
+
+        $this->redirect('/payroll-settings');
+    }
+
+    /**
+     * 예상 급여 계산 실패가 근무 기록 화면 전체를 막지 않도록 패널만 대체 문구로 바꾼다.
+     *
+     * @param array<string, mixed> $user
+     */
+    private function payrollPanel(array $user, string $from, string $to, string $title): string
+    {
+        try {
+            return $this->payrollView->estimatePanel($this->payrollService->estimate($user, $from, $to), $title);
+        } catch (Throwable $e) {
+            error_log('[payroll] ' . $e->getMessage());
+
+            return '<div class="alert alert-secondary small" role="status">예상 급여를 불러오지 못했습니다.</div>';
+        }
     }
 
     /**
@@ -1318,7 +1414,7 @@ final class WebController
      * @param array<string, mixed> $summary
      * @param array<string, mixed>|null $notificationSetting
      */
-    private function workEntriesHomePage(array $user, array $entries, array $summary, ?array $notificationSetting): string
+    private function workEntriesHomePage(array $user, array $entries, array $summary, ?array $notificationSetting, string $payrollPanel): string
     {
         $adminAction = ($user['role'] ?? '') === 'admin'
             ? '<a class="btn btn-outline-primary" href="/admin/ai-users">AI 사용자 관리</a><a class="btn btn-outline-primary" href="/admin/support-inquiries">문의 관리</a>'
@@ -1332,6 +1428,7 @@ final class WebController
             <section class="row g-3 mb-3">
                 %s
             </section>
+            %s
             <section class="border rounded-2 bg-white p-3 mb-3">
                 <div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
                     <div><h2 class="h5 mb-1">빠른 작업</h2><p class="text-secondary mb-0">자주 쓰는 근무시간 관리 기능입니다.</p></div>
@@ -1353,6 +1450,7 @@ final class WebController
             $adminAction,
             CsrfService::input(),
             $this->dashboardSummaryCards($summary, $notificationSetting),
+            $payrollPanel,
             $this->quickActionCards(),
             $this->entriesTable($entries, '/work-entries')
         );
@@ -2323,7 +2421,7 @@ final class WebController
      * @param array<int, array<string, mixed>> $entries
      * @param array<string, mixed> $summary
      */
-    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary, string $shareSummaryText): string
+    private function searchWorkEntriesPage(string $from, string $to, array $entries, array $summary, string $shareSummaryText, string $payrollPanel): string
     {
         $returnTo = '/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
 
@@ -2345,6 +2443,7 @@ final class WebController
                 %s
             </div>
             %s
+            %s
             <section class="border rounded-2 bg-white">
                 %s
             </section>
@@ -2356,6 +2455,7 @@ final class WebController
             $this->h($this->monthLink('this')),
             $this->h($this->monthLink('last')),
             $this->summaryCards($summary),
+            $payrollPanel,
             $this->shareSummaryPanel($shareSummaryText),
             $this->entriesTable($entries, $returnTo),
             $this->shareSummaryScript()
@@ -2926,6 +3026,7 @@ final class WebController
         $allowed = [
             '/work-entries',
             '/notification-settings',
+            '/payroll-settings',
             '/support',
         ];
 
@@ -3233,7 +3334,7 @@ final class WebController
 
     private function showMobileActionBar(string $path): bool
     {
-        foreach (['/work-entries', '/notification-settings', '/support', '/admin'] as $prefix) {
+        foreach (['/work-entries', '/notification-settings', '/payroll-settings', '/support', '/admin'] as $prefix) {
             if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
                 return true;
             }
