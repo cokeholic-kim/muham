@@ -19,7 +19,9 @@ use App\Services\WorkClockService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
+use App\Views\WorkCalendarView;
 use App\Views\WorkClockView;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -43,7 +45,8 @@ final class WebController
         private readonly PayrollService $payrollService,
         private readonly PayrollView $payrollView,
         private readonly WorkClockService $workClockService,
-        private readonly WorkClockView $workClockView
+        private readonly WorkClockView $workClockView,
+        private readonly WorkCalendarView $workCalendarView
     ) {
     }
 
@@ -564,6 +567,43 @@ final class WebController
 
         $payrollPanel = $this->payrollPanel($user, $from, $to, '조회 기간 예상 급여');
         $this->render('근무시간 조회', $this->searchWorkEntriesPage($from, $to, $entries, $summary, $shareSummaryText, $payrollPanel));
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function workEntryCalendar(array $query): never
+    {
+        $user = $this->requireWebUser();
+        $month = $this->queryMonth($query);
+        $from = $month->format('Y-m-01');
+        $to = $month->format('Y-m-t');
+
+        try {
+            $entries = $this->workEntryService->list($user, ['from' => $from, 'to' => $to]);
+        } catch (Throwable $e) {
+            $entries = [];
+            $this->flash('danger', $e->getMessage());
+        }
+
+        $payrollPanel = $this->payrollPanel($user, $from, $to, $month->format('n월') . ' 예상 급여');
+        $this->render('근무 달력', $this->workCalendarView->page($month, $entries, $payrollPanel));
+    }
+
+    /**
+     * ?month=YYYY-MM 값이 올바르지 않으면 이번 달 1일을 쓴다.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function queryMonth(array $query): DateTimeImmutable
+    {
+        $value = $query['month'] ?? null;
+
+        if (is_string($value) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $value) === 1) {
+            return new DateTimeImmutable($value . '-01');
+        }
+
+        return new DateTimeImmutable(date('Y-m-01'));
     }
 
     public function payrollSettingsForm(): never
@@ -1625,6 +1665,7 @@ final class WebController
         $actions = [
             ['/work-entries/create', '근무시간 입력', '근무일, 시작·종료 시간, 휴게 시간을 저장합니다.'],
             ['/work-entries/search', '근무시간 조회·복사', '원하는 기간의 합계와 공유용 근무요약을 확인합니다.'],
+            ['/work-entries/calendar', '근무 달력', '한 달 근무를 달력으로 보고 날짜를 눌러 바로 입력합니다.'],
             ['/work-entries/import', '일괄 입력', '여러 줄의 근무 메모를 한 번에 기록으로 바꿉니다.'],
             ['/notification-settings', '정기 발송 설정', '근무 요약을 텔레그램이나 디스코드로 보냅니다.'],
         ];
@@ -1632,7 +1673,7 @@ final class WebController
 
         foreach ($actions as [$href, $title, $description]) {
             $html .= sprintf(
-                '<div class="col-12 col-md-6 col-lg-3">
+                '<div class="col-12 col-md-4 col-lg">
                     <a class="d-flex flex-column border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s">
                         <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
                             <h3 class="h6 mb-0">%s</h3>
@@ -3535,6 +3576,7 @@ HTML;
         $items = [
             ['/work-entries/create', '입력'],
             ['/work-entries/search', '조회'],
+            ['/work-entries/calendar', '달력'],
             ['/work-entries/import', '일괄'],
             ['/notification-settings', '설정'],
         ];
@@ -3542,7 +3584,7 @@ HTML;
 
         foreach ($items as [$href, $label]) {
             $html .= sprintf(
-                '<div class="col-3"><a class="btn btn-outline-primary w-100 px-1" href="%s">%s</a></div>',
+                '<div class="col"><a class="btn btn-outline-primary w-100 px-1" href="%s">%s</a></div>',
                 $this->h($href),
                 $this->h($label)
             );

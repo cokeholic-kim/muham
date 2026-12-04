@@ -42,6 +42,7 @@ require_once __DIR__ . '/app/Dto/WorkClock.php';
 require_once __DIR__ . '/app/Repositories/WorkClockRepository.php';
 require_once __DIR__ . '/app/Services/WorkClockService.php';
 require_once __DIR__ . '/app/Views/WorkClockView.php';
+require_once __DIR__ . '/app/Views/WorkCalendarView.php';
 require_once __DIR__ . '/app/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/WebhookController.php';
@@ -80,6 +81,7 @@ use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
 use App\Views\WorkClockView;
+use App\Views\WorkCalendarView;
 
 Env::load(__DIR__ . '/.env');
 date_default_timezone_set(Env::get('APP_TIMEZONE', 'Asia/Seoul'));
@@ -325,7 +327,8 @@ $webController = new WebController(
     $payrollService,
     new PayrollView(),
     new WorkClockService(new WorkClockRepository(), $workEntryService, $auditLogService, $requestContext),
-    new WorkClockView()
+    new WorkClockView(),
+    new WorkCalendarView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -492,6 +495,10 @@ if ($path === '/work-entries/import/preview' && $method === 'POST') {
 
 if ($path === '/work-entries/import' && $method === 'POST') {
     $webController->saveWorkEntryImport($_POST);
+}
+
+if ($path === '/work-entries/calendar' && $routeMethod === 'GET') {
+    $webController->workEntryCalendar($_GET);
 }
 
 if ($path === '/work-entries/search' && $routeMethod === 'GET') {
