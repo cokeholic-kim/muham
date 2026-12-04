@@ -537,6 +537,7 @@ final class WebController
         try {
             $body = $this->payrollView->settingsPage(
                 $this->payrollService->findSetting($user),
+                $this->payrollService->wageSchedule($user),
                 $this->payrollService->listAdjustments($user),
                 $this->payrollService->policy(),
                 CsrfService::input()
@@ -576,6 +577,16 @@ final class WebController
     {
         $this->handlePayrollAction($payload, '수당·공제 항목을 제외했습니다.', function (array $user) use ($id): void {
             $this->payrollService->deleteAdjustment($user, $id);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function deletePayrollWageRate(int $id, array $payload): never
+    {
+        $this->handlePayrollAction($payload, '시급 이력을 삭제했습니다.', function (array $user) use ($id): void {
+            $this->payrollService->deleteWageRate($user, $id);
         });
     }
 

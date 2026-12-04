@@ -6,8 +6,10 @@ namespace App\Services;
 use App\Dto\PayrollAdjustment;
 use App\Dto\PayrollEstimate;
 use App\Dto\PayrollLineItem;
+use App\Dto\PayrollPeriod;
 use App\Dto\PayrollPolicy;
 use App\Dto\PayrollSetting;
+use App\Dto\PayrollWageSchedule;
 use DateTimeImmutable;
 
 /**
@@ -17,90 +19,123 @@ final class PayrollCalculator
 {
     private const MINUTES_PER_HOUR = 60;
     private const ROUNDING_UNIT = 10;
+    private const DAYS_UNTIL_SUNDAY = 6;
+    private const FRACTION_EPSILON = 0.0001;
 
     /**
      * @param array<int, PayrollAdjustment> $adjustments
-     * @param array<int, array<string, mixed>> $entries
+     * @param array<int, array<string, mixed>> $entries 기간이 걸친 주 전체(월~일) 범위의 근무 기록
      */
     public function calculate(
         PayrollSetting $setting,
         PayrollPolicy $policy,
+        PayrollWageSchedule $schedule,
         array $adjustments,
         array $entries,
-        string $from,
-        string $to
+        PayrollPeriod $period
     ): PayrollEstimate {
-        $workMinutes = array_sum(array_map(fn (array $entry): int => (int)$entry['work_minutes'], $entries));
-        $earnings = $this->earnings($setting, $policy, $adjustments, $entries, $workMinutes);
-        $gross = array_sum(array_map(fn (PayrollLineItem $item): int => $item->amount, $earnings));
-        $deductions = [...$this->statutoryDeductions($setting, $policy, $gross), ...$this->customItems($adjustments, true)];
+        $periodEntries = array_values(array_filter($entries, fn (array $entry): bool => $period->contains((string)$entry['work_date'])));
+        $earnings = $this->earnings($setting, $policy, $schedule, $adjustments, $entries, $periodEntries, $period);
+        $gross = $this->sumAmounts($earnings);
+        $deductions = [...$this->statutoryDeductions($setting, $policy, $gross), ...$this->customItems($adjustments, true, $period)];
 
         return new PayrollEstimate(
-            $from,
-            $to,
-            $workMinutes,
-            $setting->hourlyWage,
+            $period->from,
+            $period->to,
+            $this->sumMinutes($periodEntries),
+            $schedule->rateOn($period->to),
             $earnings,
             $deductions,
-            $setting->hourlyWage < $policy->minimumHourlyWage
+            $schedule->hasRateBelow($policy->minimumHourlyWage, $period->from, $period->to)
         );
     }
 
     /**
      * @param array<int, PayrollAdjustment> $adjustments
      * @param array<int, array<string, mixed>> $entries
+     * @param array<int, array<string, mixed>> $periodEntries
      * @return array<int, PayrollLineItem>
      */
-    private function earnings(PayrollSetting $setting, PayrollPolicy $policy, array $adjustments, array $entries, int $workMinutes): array
-    {
-        $items = [$this->basePay($setting, $workMinutes)];
+    private function earnings(
+        PayrollSetting $setting,
+        PayrollPolicy $policy,
+        PayrollWageSchedule $schedule,
+        array $adjustments,
+        array $entries,
+        array $periodEntries,
+        PayrollPeriod $period
+    ): array {
+        $items = [$this->basePay($schedule, $periodEntries)];
 
         if ($setting->weeklyHolidayAllowanceEnabled) {
-            $items[] = $this->weeklyHolidayAllowance($setting, $policy, $entries);
+            $items[] = $this->weeklyHolidayAllowance($policy, $schedule, $entries, $period);
         }
 
-        return [...$items, ...$this->customItems($adjustments, false)];
-    }
-
-    private function basePay(PayrollSetting $setting, int $workMinutes): PayrollLineItem
-    {
-        return new PayrollLineItem(
-            '기본급',
-            $this->payForMinutes($workMinutes, $setting->hourlyWage),
-            sprintf('%s × %s원', $this->formatMinutes($workMinutes), number_format($setting->hourlyWage))
-        );
+        return [...$items, ...$this->customItems($adjustments, false, $period)];
     }
 
     /**
-     * 주휴수당: 월~일 한 주 실근무가 기준(15시간) 이상이면 (주 근무시간 / 40) × 8시간분을 지급한다.
+     * 근무일마다 그날 적용되던 시급으로 계산해 시급별로 합산한다.
      *
      * @param array<int, array<string, mixed>> $entries
      */
-    private function weeklyHolidayAllowance(PayrollSetting $setting, PayrollPolicy $policy, array $entries): PayrollLineItem
+    private function basePay(PayrollWageSchedule $schedule, array $entries): PayrollLineItem
     {
-        $paidMinutes = 0;
+        $minutesByWage = [];
+
+        foreach ($entries as $entry) {
+            $wage = $schedule->rateOn((string)$entry['work_date']);
+            $minutesByWage[$wage] = ($minutesByWage[$wage] ?? 0) + (int)$entry['work_minutes'];
+        }
+
+        $amount = 0;
+        $notes = [];
+
+        foreach ($minutesByWage as $wage => $minutes) {
+            $amount += $this->payForMinutes($minutes, $wage);
+            $notes[] = sprintf('%s × %s원', $this->formatMinutes($minutes), number_format($wage));
+        }
+
+        return new PayrollLineItem('기본급', $amount, $notes === [] ? '근무 기록 없음' : implode(' + ', $notes));
+    }
+
+    /**
+     * 주휴수당: 주휴일(일요일)이 기간 안에 있는 주만 대상으로, 그 주 전체(월~일) 실근무가
+     * 기준(15시간) 이상이면 (주 근무시간 / 40) × 8시간분을 주휴일 시급으로 지급한다.
+     *
+     * @param array<int, array<string, mixed>> $entries
+     */
+    private function weeklyHolidayAllowance(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period): PayrollLineItem
+    {
+        $amount = 0;
         $eligibleWeeks = 0;
 
-        foreach ($this->minutesByWeek($entries) as $weekMinutes) {
-            if ($weekMinutes < $policy->weeklyHolidayMinMinutes) {
+        foreach ($this->minutesByWeek($entries) as $weekStart => $weekMinutes) {
+            $holiday = (new DateTimeImmutable($weekStart))->modify('+' . self::DAYS_UNTIL_SUNDAY . ' days')->format('Y-m-d');
+
+            if (!$period->contains($holiday) || $weekMinutes < $policy->weeklyHolidayMinMinutes) {
                 continue;
             }
 
-            $cappedMinutes = min($weekMinutes, $policy->weeklyHolidayFullMinutes);
-            $paidMinutes += intdiv($cappedMinutes * $policy->weeklyHolidayPaidMinutes, $policy->weeklyHolidayFullMinutes);
+            $amount += $this->payForMinutes($this->weeklyPaidMinutes($policy, $weekMinutes), $schedule->rateOn($holiday));
             $eligibleWeeks++;
         }
 
-        return new PayrollLineItem(
-            '주휴수당',
-            $this->payForMinutes($paidMinutes, $setting->hourlyWage),
-            sprintf('주 %d시간 이상 근무한 주 %d주', intdiv($policy->weeklyHolidayMinMinutes, self::MINUTES_PER_HOUR), $eligibleWeeks)
-        );
+        $note = sprintf('주 %d시간 이상 근무한 주 %d주 (주휴일이 기간 안에 있는 주 기준)', intdiv($policy->weeklyHolidayMinMinutes, self::MINUTES_PER_HOUR), $eligibleWeeks);
+
+        return new PayrollLineItem('주휴수당', $amount, $note);
+    }
+
+    private function weeklyPaidMinutes(PayrollPolicy $policy, int $weekMinutes): int
+    {
+        $cappedMinutes = min($weekMinutes, $policy->weeklyHolidayFullMinutes);
+
+        return intdiv($cappedMinutes * $policy->weeklyHolidayPaidMinutes, $policy->weeklyHolidayFullMinutes);
     }
 
     /**
      * @param array<int, array<string, mixed>> $entries
-     * @return array<string, int>
+     * @return array<string, int> 주 시작일(월요일) => 실근무 분
      */
     private function minutesByWeek(array $entries): array
     {
@@ -144,22 +179,54 @@ final class PayrollCalculator
     }
 
     /**
+     * 월 단위로 입력한 수당·공제는 조회 기간에 해당하는 비율만큼만 반영한다.
+     *
      * @param array<int, PayrollAdjustment> $adjustments
      * @return array<int, PayrollLineItem>
      */
-    private function customItems(array $adjustments, bool $deduction): array
+    private function customItems(array $adjustments, bool $deduction, PayrollPeriod $period): array
     {
+        $fraction = $period->monthFraction();
+        $note = $this->monthFractionNote($fraction, $period);
         $matched = array_filter($adjustments, fn (PayrollAdjustment $item): bool => $item->isDeduction() === $deduction);
 
-        return array_values(array_map(
-            fn (PayrollAdjustment $item): PayrollLineItem => new PayrollLineItem($item->label, $deduction ? -$item->amount : $item->amount, '직접 추가한 항목'),
-            $matched
-        ));
+        return array_values(array_map(function (PayrollAdjustment $item) use ($deduction, $fraction, $note): PayrollLineItem {
+            $amount = (int)round($item->amount * $fraction);
+
+            return new PayrollLineItem($item->label, $deduction ? -$amount : $amount, $note);
+        }, $matched));
+    }
+
+    private function monthFractionNote(float $fraction, PayrollPeriod $period): string
+    {
+        $wholeMonths = (int)round($fraction);
+
+        if (abs($fraction - $wholeMonths) < self::FRACTION_EPSILON) {
+            return sprintf('월 고정 항목 %d개월분', $wholeMonths);
+        }
+
+        return sprintf('월 금액 × %s개월분 (조회 기간 %d일 비율)', rtrim(rtrim(number_format($fraction, 2, '.', ''), '0'), '.'), $period->dayCount());
     }
 
     private function deduction(string $label, float $amount): PayrollLineItem
     {
         return new PayrollLineItem($label, -$this->floorToUnit($amount));
+    }
+
+    /**
+     * @param array<int, PayrollLineItem> $items
+     */
+    private function sumAmounts(array $items): int
+    {
+        return array_sum(array_map(fn (PayrollLineItem $item): int => $item->amount, $items));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $entries
+     */
+    private function sumMinutes(array $entries): int
+    {
+        return array_sum(array_map(fn (array $entry): int => (int)$entry['work_minutes'], $entries));
     }
 
     private function payForMinutes(int $minutes, int $hourlyWage): int

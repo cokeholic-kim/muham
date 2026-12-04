@@ -26,9 +26,13 @@ require_once __DIR__ . '/app/Dto/PayrollSetting.php';
 require_once __DIR__ . '/app/Dto/PayrollAdjustment.php';
 require_once __DIR__ . '/app/Dto/PayrollLineItem.php';
 require_once __DIR__ . '/app/Dto/PayrollEstimate.php';
+require_once __DIR__ . '/app/Dto/PayrollPeriod.php';
+require_once __DIR__ . '/app/Dto/PayrollWageRate.php';
+require_once __DIR__ . '/app/Dto/PayrollWageSchedule.php';
 require_once __DIR__ . '/app/Repositories/PayrollPolicyRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollSettingRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollAdjustmentRepository.php';
+require_once __DIR__ . '/app/Repositories/PayrollWageRateRepository.php';
 require_once __DIR__ . '/app/Services/PayrollCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollService.php';
 require_once __DIR__ . '/app/Views/PayrollView.php';
@@ -53,6 +57,7 @@ use App\Services\LoginAttemptService;
 use App\Repositories\PayrollAdjustmentRepository;
 use App\Repositories\PayrollPolicyRepository;
 use App\Repositories\PayrollSettingRepository;
+use App\Repositories\PayrollWageRateRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
 use App\Services\PayrollService;
@@ -290,6 +295,7 @@ $payrollService = new PayrollService(
     new PayrollSettingRepository(),
     new PayrollAdjustmentRepository(),
     new PayrollPolicyRepository(),
+    new PayrollWageRateRepository(),
     new PayrollCalculator(),
     $workEntryService,
     $auditLogService,
@@ -434,6 +440,10 @@ if ($path === '/payroll-settings' && $method === 'POST') {
 
 if ($path === '/payroll-settings/adjustments' && $method === 'POST') {
     $webController->addPayrollAdjustment($_POST);
+}
+
+if (preg_match('#^/payroll-settings/wage-rates/([1-9][0-9]*)/delete$#', $path, $matches) === 1 && $method === 'POST') {
+    $webController->deletePayrollWageRate((int)$matches[1], $_POST);
 }
 
 if (preg_match('#^/payroll-settings/adjustments/([1-9][0-9]*)/delete$#', $path, $matches) === 1 && $method === 'POST') {

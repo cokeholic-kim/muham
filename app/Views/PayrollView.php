@@ -8,6 +8,8 @@ use App\Dto\PayrollEstimate;
 use App\Dto\PayrollLineItem;
 use App\Dto\PayrollPolicy;
 use App\Dto\PayrollSetting;
+use App\Dto\PayrollWageRate;
+use App\Dto\PayrollWageSchedule;
 
 final class PayrollView
 {
@@ -41,16 +43,17 @@ final class PayrollView
     /**
      * @param array<int, PayrollAdjustment> $adjustments
      */
-    public function settingsPage(?PayrollSetting $setting, array $adjustments, PayrollPolicy $policy, string $csrfInput): string
+    public function settingsPage(?PayrollSetting $setting, PayrollWageSchedule $schedule, array $adjustments, PayrollPolicy $policy, string $csrfInput): string
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">시급과 공제 방식을 저장하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
                 <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
             </div>
-            %s%s
+            %s%s%s
             <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 야간·연장·휴일 가산, 비과세 항목, 보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
-            $this->settingForm($setting, $policy, $csrfInput),
+            $this->settingForm($setting, $schedule, $policy, $csrfInput),
+            $this->wageHistorySection($schedule, $csrfInput),
             $this->adjustmentSection($adjustments, $csrfInput)
         );
     }
@@ -143,35 +146,96 @@ final class PayrollView
         return $html;
     }
 
-    private function settingForm(?PayrollSetting $setting, PayrollPolicy $policy, string $csrfInput): string
+    private function settingForm(?PayrollSetting $setting, PayrollWageSchedule $schedule, PayrollPolicy $policy, string $csrfInput): string
     {
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-3">
                 <h2 class="h5 mb-3">기본 설정</h2>
                 <form class="row g-3" method="post" action="%s">%s
-                    %s%s%s
+                    %s%s%s%s
                     <div class="col-12"><button class="btn btn-primary" type="submit">저장</button></div>
                 </form>
             </section>',
             self::SETTINGS_PATH,
             $csrfInput,
-            $this->hourlyWageField($setting, $policy),
+            $this->hourlyWageField($schedule, $policy),
+            $this->effectiveFromField($schedule),
             $this->weeklyHolidayField($setting),
             $this->deductionField($setting)
         );
     }
 
-    private function hourlyWageField(?PayrollSetting $setting, PayrollPolicy $policy): string
+    private function hourlyWageField(PayrollWageSchedule $schedule, PayrollPolicy $policy): string
     {
+        $current = $schedule->rateOn(date('Y-m-d'));
+
         return sprintf(
             '<div class="col-12 col-md-6">
                 <label class="form-label" for="hourlyWage">시급(원)</label>
                 <input class="form-control" id="hourlyWage" name="hourlyWage" type="number" min="1" step="1" inputmode="numeric" value="%s" placeholder="%s" required>
                 <div class="form-text">올해 최저시급은 %s원입니다.</div>
             </div>',
-            $setting === null ? '' : (string)$setting->hourlyWage,
+            $current > 0 ? (string)$current : '',
             (string)$policy->minimumHourlyWage,
             $this->h(number_format($policy->minimumHourlyWage))
+        );
+    }
+
+    /**
+     * 처음 설정할 때는 모든 근무에 적용되므로 적용 시작일을 받지 않는다.
+     */
+    private function effectiveFromField(PayrollWageSchedule $schedule): string
+    {
+        if ($schedule->isEmpty()) {
+            return '<div class="col-12 col-md-6 d-flex align-items-end"><div class="form-text">처음 입력한 시급은 지난 근무 기록 전체에 적용됩니다.</div></div>';
+        }
+
+        return sprintf(
+            '<div class="col-12 col-md-6">
+                <label class="form-label" for="effectiveFrom">시급 적용 시작일</label>
+                <input class="form-control" id="effectiveFrom" name="effectiveFrom" type="date" value="%s" required>
+                <div class="form-text">시급이 바뀌면 이 날짜부터의 근무에만 새 시급이 적용됩니다.</div>
+            </div>',
+            $this->h(date('Y-m-01'))
+        );
+    }
+
+    private function wageHistorySection(PayrollWageSchedule $schedule, string $csrfInput): string
+    {
+        if ($schedule->isEmpty()) {
+            return '';
+        }
+
+        $rows = '';
+
+        foreach (array_reverse($schedule->rates()) as $rate) {
+            $rows .= $this->wageHistoryRow($rate, $csrfInput);
+        }
+
+        return sprintf(
+            '<section class="border rounded-2 bg-white p-3 mb-3">
+                <h2 class="h5 mb-1">시급 변경 이력</h2>
+                <p class="text-secondary small mb-3">근무일마다 그날 적용되던 시급으로 계산합니다.</p>
+                <ul class="list-group">%s</ul>
+            </section>',
+            $rows
+        );
+    }
+
+    private function wageHistoryRow(PayrollWageRate $rate, string $csrfInput): string
+    {
+        $deleteForm = $rate->isBase() ? '' : sprintf(
+            '<form method="post" action="%s/wage-rates/%d/delete" onsubmit="return confirm(\'이 시급 이력을 삭제할까요?\');">%s<button class="btn btn-sm btn-outline-secondary" type="submit">삭제</button></form>',
+            self::SETTINGS_PATH,
+            (int)$rate->id,
+            $csrfInput
+        );
+
+        return sprintf(
+            '<li class="list-group-item d-flex justify-content-between align-items-center gap-2"><div>%s</div><div class="d-flex align-items-center gap-2"><span class="fw-semibold">%s</span>%s</div></li>',
+            $this->h($rate->isBase() ? '처음부터' : $rate->effectiveFrom . '부터'),
+            $this->h($this->won($rate->hourlyWage)),
+            $deleteForm
         );
     }
 

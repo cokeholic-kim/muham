@@ -9,7 +9,7 @@ use PDO;
 
 final class PayrollSettingRepository
 {
-    private const COLUMNS = 'id, user_id, hourly_wage, weekly_holiday_allowance_enabled, deduction_type';
+    private const COLUMNS = 'id, user_id, weekly_holiday_allowance_enabled, deduction_type';
 
     public function findByUserId(int $userId): ?PayrollSetting
     {
@@ -35,16 +35,14 @@ final class PayrollSettingRepository
     public function upsert(PDO $pdo, PayrollSetting $setting): void
     {
         $statement = $pdo->prepare(
-            'INSERT INTO payroll_settings (user_id, hourly_wage, weekly_holiday_allowance_enabled, deduction_type)
-            VALUES (:user_id, :hourly_wage, :weekly_holiday_allowance_enabled, :deduction_type)
+            'INSERT INTO payroll_settings (user_id, weekly_holiday_allowance_enabled, deduction_type)
+            VALUES (:user_id, :weekly_holiday_allowance_enabled, :deduction_type)
             ON DUPLICATE KEY UPDATE
-                hourly_wage = VALUES(hourly_wage),
                 weekly_holiday_allowance_enabled = VALUES(weekly_holiday_allowance_enabled),
                 deduction_type = VALUES(deduction_type)'
         );
         $statement->execute([
             'user_id' => $setting->userId,
-            'hourly_wage' => $setting->hourlyWage,
             'weekly_holiday_allowance_enabled' => $setting->weeklyHolidayAllowanceEnabled ? 1 : 0,
             'deduction_type' => $setting->deductionType,
         ]);

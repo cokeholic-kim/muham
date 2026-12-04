@@ -6,11 +6,16 @@ namespace App\Services;
 use App\Database\Database;
 use App\Dto\PayrollAdjustment;
 use App\Dto\PayrollEstimate;
+use App\Dto\PayrollPeriod;
 use App\Dto\PayrollPolicy;
 use App\Dto\PayrollSetting;
+use App\Dto\PayrollWageRate;
+use App\Dto\PayrollWageSchedule;
 use App\Repositories\PayrollAdjustmentRepository;
 use App\Repositories\PayrollPolicyRepository;
 use App\Repositories\PayrollSettingRepository;
+use App\Repositories\PayrollWageRateRepository;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PDO;
 use RuntimeException;
@@ -26,6 +31,7 @@ final class PayrollService
         private readonly PayrollSettingRepository $settingRepository,
         private readonly PayrollAdjustmentRepository $adjustmentRepository,
         private readonly PayrollPolicyRepository $policyRepository,
+        private readonly PayrollWageRateRepository $wageRateRepository,
         private readonly PayrollCalculator $calculator,
         private readonly WorkEntryService $workEntryService,
         private readonly AuditLogService $auditLogService,
@@ -51,6 +57,14 @@ final class PayrollService
         return $this->adjustmentRepository->listActiveByUserId((int)$actor['id']);
     }
 
+    /**
+     * @param array<string, mixed> $actor
+     */
+    public function wageSchedule(array $actor): PayrollWageSchedule
+    {
+        return new PayrollWageSchedule($this->wageRateRepository->listActiveByUserId((int)$actor['id']));
+    }
+
     public function policy(): PayrollPolicy
     {
         return $this->policyRepository->load();
@@ -58,23 +72,28 @@ final class PayrollService
 
     /**
      * 시급 미설정 사용자는 null을 반환한다.
+     * 주휴수당 판단을 위해 기간이 걸친 주 전체(월~일)의 근무 기록을 함께 넘긴다.
      *
      * @param array<string, mixed> $actor
      */
     public function estimate(array $actor, string $from, string $to): ?PayrollEstimate
     {
         $setting = $this->findSetting($actor);
+        $schedule = $this->wageSchedule($actor);
 
-        if ($setting === null) {
+        if ($setting === null || $schedule->isEmpty()) {
             return null;
         }
 
-        $entries = $this->workEntryService->list($actor, ['from' => $from, 'to' => $to]);
+        $period = new PayrollPeriod($from, $to);
+        $entries = $this->workEntryService->list($actor, ['from' => $period->weekAlignedFrom(), 'to' => $period->weekAlignedTo()]);
 
-        return $this->calculator->calculate($setting, $this->policy(), $this->listAdjustments($actor), $entries, $from, $to);
+        return $this->calculator->calculate($setting, $this->policy(), $schedule, $this->listAdjustments($actor), $entries, $period);
     }
 
     /**
+     * 계산 옵션을 저장하고, 입력한 시급이 적용 시작일 기준 시급과 다르면 시급 이력을 추가한다.
+     *
      * @param array<string, mixed> $actor
      * @param array<string, mixed> $payload
      */
@@ -84,20 +103,67 @@ final class PayrollService
         $setting = new PayrollSetting(
             null,
             $userId,
-            $this->positiveInt($payload['hourlyWage'] ?? null, '시급', self::MAX_HOURLY_WAGE),
             ($payload['weeklyHolidayAllowance'] ?? '') === '1',
             $this->deductionType($payload['deductionType'] ?? null)
         );
+        $hourlyWage = $this->positiveInt($payload['hourlyWage'] ?? null, '시급', self::MAX_HOURLY_WAGE);
 
-        return Database::transaction(function (PDO $pdo) use ($userId, $setting): PayrollSetting {
-            $before = $this->settingRepository->findByUserIdForUpdate($pdo, $userId);
-            $this->settingRepository->upsert($pdo, $setting);
-            $after = $this->settingRepository->findByUserIdForUpdate($pdo, $userId)
-                ?? throw new RuntimeException('저장된 급여 설정을 찾을 수 없습니다.');
-            $this->audit($pdo, $userId, 'save_payroll_setting', 'payroll_setting', $after->id, $before?->toArray(), $after->toArray());
+        return Database::transaction(function (PDO $pdo) use ($userId, $setting, $hourlyWage, $payload): PayrollSetting {
+            $saved = $this->saveSettingRow($pdo, $userId, $setting);
+            $this->saveWageRateIfChanged($pdo, $userId, $hourlyWage, $payload['effectiveFrom'] ?? null);
 
-            return $after;
+            return $saved;
         });
+    }
+
+    /**
+     * @param array<string, mixed> $actor
+     */
+    public function deleteWageRate(array $actor, int $id): void
+    {
+        $userId = (int)$actor['id'];
+
+        Database::transaction(function (PDO $pdo) use ($userId, $id): void {
+            $before = $this->wageRateRepository->findActiveForUpdate($pdo, $id, $userId)
+                ?? throw new RuntimeException('시급 이력을 찾을 수 없습니다.');
+
+            if ($before->isBase()) {
+                throw new InvalidArgumentException('처음 등록한 기본 시급은 삭제할 수 없습니다. 시급을 수정해 주세요.');
+            }
+
+            $this->wageRateRepository->softDelete($pdo, $id);
+            $this->audit($pdo, $userId, 'delete_payroll_wage_rate', 'payroll_wage_rate', $id, $before->toArray(), null);
+        });
+    }
+
+    private function saveSettingRow(PDO $pdo, int $userId, PayrollSetting $setting): PayrollSetting
+    {
+        $before = $this->settingRepository->findByUserIdForUpdate($pdo, $userId);
+        $this->settingRepository->upsert($pdo, $setting);
+        $after = $this->settingRepository->findByUserIdForUpdate($pdo, $userId)
+            ?? throw new RuntimeException('저장된 급여 설정을 찾을 수 없습니다.');
+        $this->audit($pdo, $userId, 'save_payroll_setting', 'payroll_setting', $after->id, $before?->toArray(), $after->toArray());
+
+        return $after;
+    }
+
+    /**
+     * 시급 이력이 없으면 기본 시급(처음부터 적용)으로, 있으면 입력한 적용 시작일부터의 시급으로 저장한다.
+     */
+    private function saveWageRateIfChanged(PDO $pdo, int $userId, int $hourlyWage, mixed $effectiveFromInput): void
+    {
+        $schedule = new PayrollWageSchedule($this->wageRateRepository->listActiveForUpdate($pdo, $userId));
+        $effectiveFrom = $schedule->isEmpty() ? PayrollWageRate::BASE_EFFECTIVE_FROM : $this->dateInput($effectiveFromInput, '시급 적용 시작일');
+
+        if (!$schedule->isEmpty() && $schedule->rateOn($effectiveFrom) === $hourlyWage) {
+            return;
+        }
+
+        $before = $this->wageRateRepository->findActiveByDate($pdo, $userId, $effectiveFrom);
+        $this->wageRateRepository->upsert($pdo, new PayrollWageRate(null, $userId, $hourlyWage, $effectiveFrom));
+        $after = $this->wageRateRepository->findActiveByDate($pdo, $userId, $effectiveFrom)
+            ?? throw new RuntimeException('저장된 시급 이력을 찾을 수 없습니다.');
+        $this->audit($pdo, $userId, 'save_payroll_wage_rate', 'payroll_wage_rate', $after->id, $before?->toArray(), $after->toArray());
     }
 
     /**
@@ -177,6 +243,18 @@ final class PayrollService
         }
 
         return (int)$text;
+    }
+
+    private function dateInput(mixed $value, string $field): string
+    {
+        $text = is_string($value) ? trim($value) : '';
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $text);
+
+        if ($date === false || $date->format('Y-m-d') !== $text) {
+            throw new InvalidArgumentException(sprintf('%s을(를) YYYY-MM-DD 형식으로 입력해야 합니다.', $field));
+        }
+
+        return $text;
     }
 
     private function deductionType(mixed $value): string
