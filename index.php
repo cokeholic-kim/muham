@@ -35,6 +35,7 @@ require_once __DIR__ . '/app/Repositories/PayrollAdjustmentRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollWageRateRepository.php';
 require_once __DIR__ . '/app/Repositories/WorkPolicyRepository.php';
 require_once __DIR__ . '/app/Dto/BreakTimePolicy.php';
+require_once __DIR__ . '/app/Services/PremiumPayCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollService.php';
 require_once __DIR__ . '/app/Views/PayrollView.php';
@@ -69,6 +70,7 @@ use App\Repositories\WorkPolicyRepository;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
+use App\Services\PremiumPayCalculator;
 use App\Services\PayrollService;
 use App\Services\WorkClockService;
 use App\Services\RememberMeService;
@@ -308,7 +310,7 @@ $payrollService = new PayrollService(
     new PayrollAdjustmentRepository(),
     new PayrollPolicyRepository(),
     new PayrollWageRateRepository(),
-    new PayrollCalculator(),
+    new PayrollCalculator(new PremiumPayCalculator()),
     $workEntryService,
     $auditLogService,
     $requestContext

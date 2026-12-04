@@ -9,7 +9,7 @@ use PDO;
 
 final class PayrollSettingRepository
 {
-    private const COLUMNS = 'id, user_id, weekly_holiday_allowance_enabled, deduction_type';
+    private const COLUMNS = 'id, user_id, weekly_holiday_allowance_enabled, deduction_type, five_or_more_employees';
 
     public function findByUserId(int $userId): ?PayrollSetting
     {
@@ -35,16 +35,18 @@ final class PayrollSettingRepository
     public function upsert(PDO $pdo, PayrollSetting $setting): void
     {
         $statement = $pdo->prepare(
-            'INSERT INTO payroll_settings (user_id, weekly_holiday_allowance_enabled, deduction_type)
-            VALUES (:user_id, :weekly_holiday_allowance_enabled, :deduction_type)
+            'INSERT INTO payroll_settings (user_id, weekly_holiday_allowance_enabled, deduction_type, five_or_more_employees)
+            VALUES (:user_id, :weekly_holiday_allowance_enabled, :deduction_type, :five_or_more_employees)
             ON DUPLICATE KEY UPDATE
                 weekly_holiday_allowance_enabled = VALUES(weekly_holiday_allowance_enabled),
-                deduction_type = VALUES(deduction_type)'
+                deduction_type = VALUES(deduction_type),
+                five_or_more_employees = VALUES(five_or_more_employees)'
         );
         $statement->execute([
             'user_id' => $setting->userId,
             'weekly_holiday_allowance_enabled' => $setting->weeklyHolidayAllowanceEnabled ? 1 : 0,
             'deduction_type' => $setting->deductionType,
+            'five_or_more_employees' => $setting->fiveOrMoreEmployees ? 1 : 0,
         ]);
     }
 }

@@ -24,7 +24,13 @@ final class PayrollPolicyRepository
             (float)$this->required($values, 'employment_insurance_rate'),
             (int)$this->required($values, 'weekly_holiday_min_minutes'),
             (int)$this->required($values, 'weekly_holiday_full_minutes'),
-            (int)$this->required($values, 'weekly_holiday_paid_minutes')
+            (int)$this->required($values, 'weekly_holiday_paid_minutes'),
+            (float)$this->required($values, 'premium_rate'),
+            (float)$this->required($values, 'holiday_overtime_premium_rate'),
+            (int)$this->required($values, 'night_start_minute'),
+            (int)$this->required($values, 'night_end_minute'),
+            (int)$this->required($values, 'daily_regular_minutes'),
+            (int)$this->required($values, 'weekly_regular_minutes')
         );
     }
 

@@ -22,6 +22,11 @@ final class PayrollCalculator
     private const DAYS_UNTIL_SUNDAY = 6;
     private const FRACTION_EPSILON = 0.0001;
 
+    public function __construct(
+        private readonly PremiumPayCalculator $premiumPayCalculator
+    ) {
+    }
+
     /**
      * @param array<int, PayrollAdjustment> $adjustments
      * @param array<int, array<string, mixed>> $entries 기간이 걸친 주 전체(월~일) 범위의 근무 기록
@@ -69,6 +74,10 @@ final class PayrollCalculator
 
         if ($setting->weeklyHolidayAllowanceEnabled) {
             $items[] = $this->weeklyHolidayAllowance($policy, $schedule, $entries, $period);
+        }
+
+        if ($setting->fiveOrMoreEmployees) {
+            $items = [...$items, ...$this->premiumPayCalculator->calculate($policy, $schedule, $entries, $period)];
         }
 
         return [...$items, ...$this->customItems($adjustments, false, $period)];

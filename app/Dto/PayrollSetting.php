@@ -18,7 +18,8 @@ final class PayrollSetting
         public readonly ?int $id,
         public readonly int $userId,
         public readonly bool $weeklyHolidayAllowanceEnabled,
-        public readonly string $deductionType
+        public readonly string $deductionType,
+        public readonly bool $fiveOrMoreEmployees = false
     ) {
     }
 
@@ -31,7 +32,8 @@ final class PayrollSetting
             (int)$row['id'],
             (int)$row['user_id'],
             (int)$row['weekly_holiday_allowance_enabled'] === 1,
-            (string)$row['deduction_type']
+            (string)$row['deduction_type'],
+            (int)($row['five_or_more_employees'] ?? 0) === 1
         );
     }
 
@@ -45,6 +47,7 @@ final class PayrollSetting
             'user_id' => $this->userId,
             'weekly_holiday_allowance_enabled' => $this->weeklyHolidayAllowanceEnabled,
             'deduction_type' => $this->deductionType,
+            'five_or_more_employees' => $this->fiveOrMoreEmployees,
         ];
     }
 }

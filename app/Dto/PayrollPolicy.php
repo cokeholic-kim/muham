@@ -17,7 +17,13 @@ final class PayrollPolicy
         public readonly float $employmentInsuranceRate,
         public readonly int $weeklyHolidayMinMinutes,
         public readonly int $weeklyHolidayFullMinutes,
-        public readonly int $weeklyHolidayPaidMinutes
+        public readonly int $weeklyHolidayPaidMinutes,
+        public readonly float $premiumRate,
+        public readonly float $holidayOvertimePremiumRate,
+        public readonly int $nightStartMinute,
+        public readonly int $nightEndMinute,
+        public readonly int $dailyRegularMinutes,
+        public readonly int $weeklyRegularMinutes
     ) {
     }
 }

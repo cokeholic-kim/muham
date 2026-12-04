@@ -104,7 +104,8 @@ final class PayrollService
             null,
             $userId,
             ($payload['weeklyHolidayAllowance'] ?? '') === '1',
-            $this->deductionType($payload['deductionType'] ?? null)
+            $this->deductionType($payload['deductionType'] ?? null),
+            ($payload['fiveOrMoreEmployees'] ?? '') === '1'
         );
         $hourlyWage = $this->positiveInt($payload['hourlyWage'] ?? null, '시급', self::MAX_HOURLY_WAGE);
 

@@ -51,7 +51,7 @@ final class PayrollView
                 <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
             </div>
             %s%s%s
-            <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 야간·연장·휴일 가산, 비과세 항목, 보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
+            <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 가산수당은 일요일을 주휴일로 보고 계산하며, 공휴일·비과세 항목·보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
             $this->settingForm($setting, $schedule, $policy, $csrfInput),
             $this->wageHistorySection($schedule, $csrfInput),
             $this->adjustmentSection($adjustments, $csrfInput)
@@ -152,7 +152,7 @@ final class PayrollView
             '<section class="border rounded-2 bg-white p-3 mb-3">
                 <h2 class="h5 mb-3">기본 설정</h2>
                 <form class="row g-3" method="post" action="%s">%s
-                    %s%s%s%s
+                    %s%s%s%s%s
                     <div class="col-12"><button class="btn btn-primary" type="submit">저장</button></div>
                 </form>
             </section>',
@@ -161,6 +161,7 @@ final class PayrollView
             $this->hourlyWageField($schedule, $policy),
             $this->effectiveFromField($schedule),
             $this->weeklyHolidayField($setting),
+            $this->fiveOrMoreField($setting),
             $this->deductionField($setting)
         );
     }
@@ -252,6 +253,20 @@ final class PayrollView
                 <div class="form-text">월~일 한 주에 15시간 이상 일한 주마다 근무시간에 비례해 최대 8시간분을 더합니다.</div>
             </div>',
             $checked
+        );
+    }
+
+    private function fiveOrMoreField(?PayrollSetting $setting): string
+    {
+        return sprintf(
+            '<div class="col-12">
+                <div class="form-check">
+                    <input class="form-check-input" id="fiveOrMoreEmployees" name="fiveOrMoreEmployees" type="checkbox" value="1"%s>
+                    <label class="form-check-label" for="fiveOrMoreEmployees">상시 근로자 5인 이상 사업장</label>
+                </div>
+                <div class="form-text">켜면 연장(하루 8시간·주 40시간 초과), 야간(22시~06시), 휴일(일요일) 근무에 가산수당을 더합니다. 5인 미만 사업장은 가산수당 의무가 없습니다.</div>
+            </div>',
+            $setting?->fiveOrMoreEmployees ? ' checked' : ''
         );
     }
 
