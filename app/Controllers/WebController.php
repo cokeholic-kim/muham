@@ -24,6 +24,9 @@ use Throwable;
 
 final class WebController
 {
+    /** 근무 기록이 하나도 없을 때 입력 폼의 기본 시작·종료 시각 */
+    private const DEFAULT_ENTRY_TIMES = ['start' => '09:00', 'end' => '18:00'];
+
     public function __construct(
         private readonly AuthController $authController,
         private readonly AuthMiddleware $authMiddleware,
@@ -494,10 +497,38 @@ final class WebController
         $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting, $payrollPanel));
     }
 
-    public function createWorkEntryForm(): never
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function createWorkEntryForm(array $query): never
     {
-        $this->requireWebUser();
-        $this->render('근무시간 입력', $this->createWorkEntryPage());
+        $user = $this->requireWebUser();
+
+        try {
+            $times = $this->workEntryService->lastEntryTimes($user) ?? self::DEFAULT_ENTRY_TIMES;
+            $body = $this->createWorkEntryPage($this->queryDate($query, 'date'), $times, $this->workEntryService->breakTimePolicy()->toJson());
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/work-entries');
+        }
+
+        $this->render('근무시간 입력', $body);
+    }
+
+    /**
+     * 쿼리 문자열의 날짜가 올바르지 않으면 오늘 날짜를 쓴다.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function queryDate(array $query, string $key): string
+    {
+        $value = $query[$key] ?? null;
+
+        if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 && strtotime($value) !== false) {
+            return $value;
+        }
+
+        return date('Y-m-d');
     }
 
     public function importWorkEntriesForm(): never
@@ -713,7 +744,7 @@ final class WebController
         }
 
         $returnTo = $this->returnPathFromPayload($query, '/work-entries');
-        $this->render('근무 기록 수정', $this->editWorkEntryPage($entry, $returnTo));
+        $this->render('근무 기록 수정', $this->editWorkEntryPage($entry, $returnTo, $this->workEntryService->breakTimePolicy()->toJson()));
     }
 
     /**
@@ -2063,7 +2094,10 @@ final class WebController
         return sprintf('<span class="badge text-bg-%s">%s</span>', $class, $this->h($result));
     }
 
-    private function createWorkEntryPage(): string
+    /**
+     * @param array{start: string, end: string} $times
+     */
+    private function createWorkEntryPage(string $workDate, array $times, string $breakRulesJson): string
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
@@ -2078,7 +2112,7 @@ final class WebController
                 </form>
             </section>',
             CsrfService::input(),
-            $this->workEntryFormFields()
+            $this->workEntryFormFields($workDate, $times, $breakRulesJson)
         );
     }
 
@@ -2445,9 +2479,8 @@ final class WebController
                 <form class="row g-3 align-items-end" method="get" action="/work-entries/search">
                     <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="from">시작일</label><input class="form-control" id="from" type="date" name="from" value="%s" required></div>
                     <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="to">종료일</label><input class="form-control" id="to" type="date" name="to" value="%s" required></div>
-                    <div class="col-12 col-sm-4 col-lg-2"><button class="btn btn-primary w-100" type="submit">조회</button></div>
-                    <div class="col-6 col-sm-4 col-lg-2"><a class="btn btn-outline-secondary w-100" href="%s">이번달</a></div>
-                    <div class="col-6 col-sm-4 col-lg-2"><a class="btn btn-outline-secondary w-100" href="%s">지난달</a></div>
+                    <div class="col-12 col-sm-12 col-lg-2"><button class="btn btn-primary w-100" type="submit">조회</button></div>
+                    <div class="col-12 col-lg-4"><div class="btn-group w-100" role="group" aria-label="빠른 기간 선택">%s</div></div>
                 </form>
             </section>
             <div class="row g-3 mb-3">
@@ -2463,8 +2496,7 @@ final class WebController
             $this->h($to),
             $this->h($from),
             $this->h($to),
-            $this->h($this->monthLink('this')),
-            $this->h($this->monthLink('last')),
+            $this->periodPresetLinks($from, $to),
             $this->summaryCards($summary),
             $payrollPanel,
             $this->shareSummaryPanel($shareSummaryText),
@@ -2655,18 +2687,67 @@ final class WebController
         return sprintf('<div class="text-secondary small text-break">%s</div>', $this->h($memo));
     }
 
-    private function workEntryFormFields(): string
+    /**
+     * @param array{start: string, end: string} $times
+     */
+    private function workEntryFormFields(string $workDate, array $times, string $breakRulesJson): string
     {
         return sprintf(
             '<div class="col-12 col-md-3"><label class="form-label" for="workDate">근무일</label><input class="form-control" id="workDate" type="date" name="workDate" value="%s" required></div>
             <div class="col-12 col-md-3">%s</div>
             <div class="col-12 col-md-3">%s</div>
-            <div class="col-12 col-md-3"><label class="form-label" for="breakMinutes">휴게</label><input class="form-control" id="breakMinutes" type="number" name="breakMinutes" min="0" value="0" required></div>
+            <div class="col-12 col-md-3">%s</div>
             <div class="col-12"><label class="form-label" for="memo">메모</label><input class="form-control" id="memo" name="memo" maxlength="2000"></div>',
-            $this->h(date('Y-m-d')),
-            $this->timeSelectGroup('시작', 'start', '09', '00'),
-            $this->timeSelectGroup('종료', 'end', '18', '00')
+            $this->h($workDate),
+            $this->timeSelectGroup('시작', 'start', substr($times['start'], 0, 2), $this->normalizedFiveMinute(substr($times['start'], 3, 2))),
+            $this->timeSelectGroup('종료', 'end', substr($times['end'], 0, 2), $this->normalizedFiveMinute(substr($times['end'], 3, 2))),
+            $this->breakField(0, $breakRulesJson, true)
         );
+    }
+
+    /**
+     * 휴게시간 입력칸. 자동 모드에서는 시작·종료 시간이 바뀔 때 법정 휴게시간으로 채운다.
+     */
+    private function breakField(int $value, string $breakRulesJson, bool $autoFill): string
+    {
+        return sprintf(
+            '<label class="form-label" for="breakMinutes">휴게(분)</label>
+            <input class="form-control" id="breakMinutes" type="number" name="breakMinutes" min="0" value="%d" required data-break-rules="%s" data-auto-fill="%s">
+            <div class="form-text" id="breakHint">근무시간에 맞춰 법정 휴게시간을 채웁니다. 직접 고치면 그 값을 씁니다.</div>%s',
+            $value,
+            $this->h($breakRulesJson),
+            $autoFill ? '1' : '0',
+            $this->breakAutoScript()
+        );
+    }
+
+    private function breakAutoScript(): string
+    {
+        return <<<'HTML'
+<script>
+(function () {
+    var field = document.getElementById('breakMinutes');
+    if (!field) { return; }
+    var rules = JSON.parse(field.dataset.breakRules || '[]');
+    var ids = ['startHour', 'startMinute', 'endHour', 'endMinute'];
+    function span() {
+        var v = ids.map(function (id) { return parseInt(document.getElementById(id).value, 10); });
+        return (v[2] * 60 + v[3]) - (v[0] * 60 + v[1]);
+    }
+    function suggested(minutes) {
+        for (var i = 0; i < rules.length; i++) {
+            if (minutes - rules[i]['break'] >= rules[i].threshold) { return rules[i]['break']; }
+        }
+        return 0;
+    }
+    var auto = field.dataset.autoFill === '1' || parseInt(field.value, 10) === suggested(span());
+    function apply() { if (auto && span() > 0) { field.value = suggested(span()); } }
+    ids.forEach(function (id) { document.getElementById(id).addEventListener('change', apply); });
+    field.addEventListener('input', function () { auto = false; });
+    apply();
+})();
+</script>
+HTML;
     }
 
     private function timeSelectGroup(string $label, string $prefix, string $selectedHour, string $selectedMinute): string
@@ -2756,19 +2837,36 @@ final class WebController
         return sprintf('%02d:%02d', (int)$hour, (int)$minute);
     }
 
-    private function monthLink(string $type): string
+    /**
+     * 조회 화면의 빠른 기간 버튼. 현재 조회 기간과 같은 버튼은 강조한다.
+     */
+    private function periodPresetLinks(string $currentFrom, string $currentTo): string
     {
-        $timestamp = $type === 'last' ? strtotime('first day of last month') : time();
-        $from = date('Y-m-01', $timestamp);
-        $to = date('Y-m-t', $timestamp);
+        $presets = [
+            '이번 주' => [date('Y-m-d', strtotime('monday this week')), date('Y-m-d', strtotime('sunday this week'))],
+            '지난주' => [date('Y-m-d', strtotime('monday last week')), date('Y-m-d', strtotime('sunday last week'))],
+            '이번 달' => [date('Y-m-01'), date('Y-m-t')],
+            '지난달' => [date('Y-m-01', strtotime('first day of last month')), date('Y-m-t', strtotime('first day of last month'))],
+        ];
+        $html = '';
 
-        return '/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
+        foreach ($presets as $label => [$from, $to]) {
+            $html .= sprintf(
+                '<a class="btn btn-sm %s" href="/work-entries/search?from=%s&amp;to=%s">%s</a>',
+                $from === $currentFrom && $to === $currentTo ? 'btn-secondary' : 'btn-outline-secondary',
+                rawurlencode($from),
+                rawurlencode($to),
+                $this->h($label)
+            );
+        }
+
+        return $html;
     }
 
     /**
      * @param array<string, mixed> $entry
      */
-    private function editWorkEntryPage(array $entry, string $returnTo): string
+    private function editWorkEntryPage(array $entry, string $returnTo, string $breakRulesJson): string
     {
         $date = (string)$entry['work_date'];
         [$startHour, $startMinute] = $this->timeParts((string)$entry['start_at']);
@@ -2785,7 +2883,7 @@ final class WebController
                 <div class="col-12 col-md-3"><label class="form-label" for="workDate">근무일</label><input class="form-control" id="workDate" type="date" name="workDate" value="%s" required></div>
                 <div class="col-12 col-md-3">%s</div>
                 <div class="col-12 col-md-3">%s</div>
-                <div class="col-12 col-md-3"><label class="form-label" for="breakMinutes">휴게</label><input class="form-control" id="breakMinutes" type="number" name="breakMinutes" min="0" value="%s" required></div>
+                <div class="col-12 col-md-3">%s</div>
                 <div class="col-12"><label class="form-label" for="memo">메모</label><input class="form-control" id="memo" name="memo" value="%s" maxlength="2000"></div>
                 <div class="col-12"><button class="btn btn-primary" type="submit">수정</button></div>
             </form>',
@@ -2797,7 +2895,7 @@ final class WebController
             $this->h($date),
             $this->timeSelectGroup('시작', 'start', $startHour, $this->normalizedFiveMinute($startMinute)),
             $this->timeSelectGroup('종료', 'end', $endHour, $this->normalizedFiveMinute($endMinute)),
-            $this->h((string)$entry['break_minutes']),
+            $this->breakField((int)$entry['break_minutes'], $breakRulesJson, false),
             $this->h((string)($entry['memo'] ?? ''))
         );
     }

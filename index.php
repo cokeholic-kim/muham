@@ -33,6 +33,8 @@ require_once __DIR__ . '/app/Repositories/PayrollPolicyRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollSettingRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollAdjustmentRepository.php';
 require_once __DIR__ . '/app/Repositories/PayrollWageRateRepository.php';
+require_once __DIR__ . '/app/Repositories/WorkPolicyRepository.php';
+require_once __DIR__ . '/app/Dto/BreakTimePolicy.php';
 require_once __DIR__ . '/app/Services/PayrollCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollService.php';
 require_once __DIR__ . '/app/Views/PayrollView.php';
@@ -58,6 +60,7 @@ use App\Repositories\PayrollAdjustmentRepository;
 use App\Repositories\PayrollPolicyRepository;
 use App\Repositories\PayrollSettingRepository;
 use App\Repositories\PayrollWageRateRepository;
+use App\Repositories\WorkPolicyRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
 use App\Services\PayrollService;
@@ -290,7 +293,7 @@ $webhookService = new WebhookService(
     $notificationSettingService,
     $requestContext
 );
-$workEntryService = new WorkEntryService($auditLogService, $requestContext);
+$workEntryService = new WorkEntryService($auditLogService, new WorkPolicyRepository(), $requestContext);
 $payrollService = new PayrollService(
     new PayrollSettingRepository(),
     new PayrollAdjustmentRepository(),
@@ -455,7 +458,7 @@ if ($path === '/work-entries' && $routeMethod === 'GET') {
 }
 
 if ($path === '/work-entries/create' && $routeMethod === 'GET') {
-    $webController->createWorkEntryForm();
+    $webController->createWorkEntryForm($_GET);
 }
 
 if ($path === '/work-entries/import' && $routeMethod === 'GET') {

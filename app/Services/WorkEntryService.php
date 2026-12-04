@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Database\Database;
+use App\Dto\BreakTimePolicy;
+use App\Repositories\WorkPolicyRepository;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PDO;
@@ -13,6 +15,7 @@ final class WorkEntryService
 {
     public function __construct(
         private readonly AuditLogService $auditLogService,
+        private readonly WorkPolicyRepository $workPolicyRepository,
         /** @var array<string, string|null> */
         private readonly array $requestContext
     ) {
@@ -278,6 +281,28 @@ final class WorkEntryService
                 'status' => 'active',
             ]
         );
+    }
+
+    public function breakTimePolicy(): BreakTimePolicy
+    {
+        return $this->workPolicyRepository->breakTimePolicy();
+    }
+
+    /**
+     * 입력 폼 기본 시간으로 쓰기 위해 가장 최근 근무 기록의 시작·종료 시각(HH:MM)을 돌려준다.
+     *
+     * @param array<string, mixed> $actor
+     * @return array{start: string, end: string}|null
+     */
+    public function lastEntryTimes(array $actor): ?array
+    {
+        $latest = $this->recent($actor, 1)[0] ?? null;
+
+        if ($latest === null) {
+            return null;
+        }
+
+        return ['start' => substr((string)$latest['start_at'], 11, 5), 'end' => substr((string)$latest['end_at'], 11, 5)];
     }
 
     /**
