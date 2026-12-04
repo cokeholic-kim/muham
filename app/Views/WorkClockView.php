@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Views;
 
 use App\Dto\ClockReceipt;
+use App\Dto\FoodEquivalent;
+use App\Dto\FoodPrice;
 use App\Dto\WorkClock;
 use DateTimeImmutable;
 
@@ -19,6 +21,7 @@ final class WorkClockView
      * @param string $workplaceField 근무지 선택 상자(근무지 1곳이면 숨은 값)
      * @param array<int, string> $workplaceNames 근무지 ID => 이름
      * @param int $hourlyWage 근무 중인 근무지의 오늘 시급(없으면 0)
+     * @param array<int, FoodPrice> $foodPrices 금액을 외식 메뉴로 환산할 가격표(가격 오름차순)
      */
     public function panel(
         ?WorkClock $clock,
@@ -26,15 +29,16 @@ final class WorkClockView
         string $workplaceField,
         array $workplaceNames,
         int $hourlyWage = 0,
-        ?ClockReceipt $receipt = null
+        ?ClockReceipt $receipt = null,
+        array $foodPrices = []
     ): string {
         if ($clock === null) {
-            return $this->styles() . ($receipt === null ? '' : $this->receiptCard($receipt)) . $this->idlePanel($csrfInput, $workplaceField);
+            return $this->styles() . ($receipt === null ? '' : $this->receiptCard($receipt, $foodPrices)) . $this->idlePanel($csrfInput, $workplaceField);
         }
 
         $workplaceLabel = count($workplaceNames) > 1 ? ($workplaceNames[(int)$clock->workplaceId] ?? '') : '';
 
-        return $this->styles() . $this->runningPanel($clock, $csrfInput, $workplaceLabel, $hourlyWage) . $this->meterScript();
+        return $this->styles() . $this->runningPanel($clock, $csrfInput, $workplaceLabel, $hourlyWage, $foodPrices) . $this->meterScript();
     }
 
     private function idlePanel(string $csrfInput, string $workplaceField): string
@@ -50,13 +54,17 @@ final class WorkClockView
         );
     }
 
-    private function runningPanel(WorkClock $clock, string $csrfInput, string $workplaceLabel, int $hourlyWage): string
+    /**
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    private function runningPanel(WorkClock $clock, string $csrfInput, string $workplaceLabel, int $hourlyWage, array $foodPrices): string
     {
         $startedAt = new DateTimeImmutable($clock->startedAt);
         $now = new DateTimeImmutable();
+        $amount = $hourlyWage > 0 ? $this->meterAmount($now->getTimestamp() - $startedAt->getTimestamp(), $hourlyWage) : 0;
 
         return sprintf(
-            '<section id="clockMeter" class="clock-meter rounded-3 p-3 mb-3" aria-label="출퇴근" data-started="%d" data-server-now="%d" data-wage="%d" data-step="%d">
+            '<section id="clockMeter" class="clock-meter rounded-3 p-3 mb-3" aria-label="출퇴근" data-started="%d" data-server-now="%d" data-wage="%d" data-step="%d" data-foods="%s">
                 <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-3">%s%s</div>
                 %s
             </section>',
@@ -64,10 +72,21 @@ final class WorkClockView
             $now->getTimestamp(),
             $hourlyWage,
             self::AMOUNT_STEP,
+            $this->h($this->foodsJson($foodPrices)),
             $this->elapsedBlock($startedAt, $now, $workplaceLabel),
-            $this->amountBlock($clock, $hourlyWage, $now->getTimestamp() - $startedAt->getTimestamp()),
+            $this->amountBlock($clock, $hourlyWage, $amount, FoodEquivalent::pick($amount, $foodPrices)),
             $this->meterActions($csrfInput)
         );
+    }
+
+    /**
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    private function foodsJson(array $foodPrices): string
+    {
+        $json = json_encode(array_map(fn (FoodPrice $food): array => $food->toClientArray(), $foodPrices), JSON_UNESCAPED_UNICODE);
+
+        return $json === false ? '[]' : $json;
     }
 
     private function elapsedBlock(DateTimeImmutable $startedAt, DateTimeImmutable $now, string $workplaceLabel): string
@@ -85,7 +104,7 @@ final class WorkClockView
         );
     }
 
-    private function amountBlock(WorkClock $clock, int $hourlyWage, int $elapsedSeconds): string
+    private function amountBlock(WorkClock $clock, int $hourlyWage, int $amount, ?FoodEquivalent $food): string
     {
         if ($hourlyWage <= 0) {
             return sprintf(
@@ -94,16 +113,16 @@ final class WorkClockView
             );
         }
 
-        $amount = $this->meterAmount($elapsedSeconds, $hourlyWage);
-
         return sprintf(
             '<div class="ms-auto text-end">
                 <div class="clock-meter-label">지금까지 예상 금액</div>
                 <div class="clock-meter-amount"><span aria-hidden="true">₩ </span><span id="clockOdo" class="odo" aria-label="약 %1$s원">%1$s</span></div>
+                <div class="clock-meter-food" id="meterFood" aria-live="polite">%3$s</div>
                 <div class="clock-meter-sub">시급 %2$s원 · 휴게시간 차감 전 · 참고용</div>
             </div>',
             $this->h(number_format($amount)),
-            $this->h(number_format($hourlyWage))
+            $this->h(number_format($hourlyWage)),
+            $food === null ? '' : $this->h($food->label() . ' 어치')
         );
     }
 
@@ -122,7 +141,10 @@ final class WorkClockView
         );
     }
 
-    private function receiptCard(ClockReceipt $receipt): string
+    /**
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    private function receiptCard(ClockReceipt $receipt, array $foodPrices): string
     {
         return sprintf(
             '<section class="clock-receipt border border-primary-subtle rounded-3 bg-white p-3 mb-3" aria-label="오늘 근무 정산">
@@ -135,21 +157,22 @@ final class WorkClockView
             $this->h($receipt->endTime),
             $receipt->breakMinutes,
             $this->h(sprintf('%d시간 %02d분', intdiv($receipt->workMinutes, 60), $receipt->workMinutes % 60)),
-            $this->receiptAmount($receipt),
+            $this->receiptAmount($receipt, FoodEquivalent::pick($receipt->amount(), $foodPrices)),
             $receipt->hourlyWage > 0 ? $this->receiptScript() : ''
         );
     }
 
-    private function receiptAmount(ClockReceipt $receipt): string
+    private function receiptAmount(ClockReceipt $receipt, ?FoodEquivalent $food): string
     {
         if ($receipt->hourlyWage <= 0) {
             return sprintf('<a class="btn btn-sm btn-outline-primary" href="%s">시급을 입력하면 금액도 계산해 드려요</a>', $this->h($this->settingsPath($receipt->workplaceId)));
         }
 
         return sprintf(
-            '<div class="ms-auto text-end"><div class="small text-secondary">기본급 기준 약</div><div class="fs-3 fw-bold text-primary" id="receiptAmount" data-amount="%d">%s원</div></div>',
+            '<div class="ms-auto text-end"><div class="small text-secondary">기본급 기준 약</div><div class="fs-3 fw-bold text-primary" id="receiptAmount" data-amount="%d">%s원</div>%s</div>',
             $receipt->amount(),
-            $this->h(number_format($receipt->amount()))
+            $this->h(number_format($receipt->amount())),
+            $food === null ? '' : sprintf('<div class="small text-secondary" title="%s">%s 어치</div>', $this->h($food->food->sourceLabel()), $this->h($food->label()))
         );
     }
 
@@ -179,6 +202,8 @@ final class WorkClockView
 .clock-meter-dot{width:.55rem;height:.55rem;border-radius:50%;background:#22c55e;animation:clockPulse 1.6s infinite}
 .clock-meter-label{font-size:.75rem;color:#9ca3af}
 .clock-meter-sub{font-size:.75rem;color:#9ca3af}
+.clock-meter-food{font-size:.85rem;color:#fde68a;min-height:1.3em}
+.clock-meter-food.food-up{animation:foodUp .6s ease-out}
 .clock-meter-time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1.75rem;font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .clock-meter-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:2.25rem;font-weight:700;color:#fbbf24;line-height:1.2;text-shadow:0 0 12px rgba(251,191,36,.35);white-space:nowrap}
 .odo{display:inline-flex}
@@ -188,8 +213,9 @@ final class WorkClockView
 .odo-strip span{display:block;height:1.2em;line-height:1.2em;text-align:center}
 .clock-receipt{animation:receiptIn .5s ease-out}
 @keyframes clockPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 .5rem rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+@keyframes foodUp{0%{transform:scale(1.25);color:#fff}100%{transform:none}}
 @keyframes receiptIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.odo-strip{transition:none}.clock-meter-dot,.clock-receipt{animation:none}}
+@media (prefers-reduced-motion:reduce){.odo-strip{transition:none}.clock-meter-dot,.clock-receipt,.clock-meter-food.food-up{animation:none}}
 </style>
 HTML;
     }
@@ -207,6 +233,9 @@ HTML;
     var step = parseInt(meter.dataset.step, 10) || 1;
     var timeEl = document.getElementById('clockElapsed');
     var odo = document.getElementById('clockOdo');
+    var foodEl = document.getElementById('meterFood');
+    var foods = [];
+    try { foods = JSON.parse(meter.dataset.foods || '[]'); } catch (e) { foods = []; }
     function pad(n) { return String(n).padStart(2, '0'); }
     // 서버 기준 출근 시각과의 차이로 매번 다시 계산해 탭이 잠들어도 어긋나지 않게 한다
     function elapsed() { return Math.max(0, Math.floor((Date.now() + offset - started) / 1000)); }
@@ -225,9 +254,22 @@ HTML;
             var sep = document.createElement('span'); sep.textContent = ch; sep.setAttribute('aria-hidden', 'true'); odo.appendChild(sep);
         });
     }
+    // FoodEquivalent::pick 과 같은 규칙: 살 수 있는 가장 비싼 메뉴, 없으면 가장 싼 메뉴의 소수 개수
+    function renderFood(amount) {
+        if (!foodEl || !foods.length || amount <= 0) { return; }
+        var chosen = foods[0];
+        foods.forEach(function (f) { if (f.price <= amount) { chosen = f; } });
+        var count = Math.floor(amount / chosen.price * 10) / 10;
+        var text = chosen.emoji + ' ' + chosen.name + ' ' + count.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + chosen.unit + ' 어치';
+        if (foodEl.dataset.name && foodEl.dataset.name !== chosen.name) { foodEl.classList.remove('food-up'); void foodEl.offsetWidth; foodEl.classList.add('food-up'); }
+        foodEl.dataset.name = chosen.name;
+        foodEl.textContent = text;
+    }
     function renderAmount(s) {
         if (!odo || wage <= 0) { return; }
-        var text = (Math.floor(s * wage / 3600 / step) * step).toLocaleString('ko-KR');
+        var amount = Math.floor(s * wage / 3600 / step) * step;
+        renderFood(amount);
+        var text = amount.toLocaleString('ko-KR');
         if (odo.dataset.text === text) { return; }
         // 처음 그리거나 자릿수가 바뀌면 굴리지 않고 바로 맞춘 뒤, 이후 변화만 굴린다
         var rebuilt = !odo.dataset.text || odo.dataset.text.length !== text.length;

@@ -11,6 +11,7 @@ use App\Services\AdminAiUserService;
 use App\Services\AppSettingService;
 use App\Services\AuditLogService;
 use App\Services\CsrfService;
+use App\Services\FoodPriceService;
 use App\Services\HolidayService;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollService;
@@ -55,7 +56,8 @@ final class WebController
         private readonly WorkEntryExportView $workEntryExportView,
         private readonly WorkplaceService $workplaceService,
         private readonly WorkplaceView $workplaceView,
-        private readonly HolidayService $holidayService
+        private readonly HolidayService $holidayService,
+        private readonly FoodPriceService $foodPriceService
     ) {
     }
 
@@ -942,7 +944,8 @@ final class WebController
                 $this->workplaceView->selectField($workplaces, $lastWorkplaceId, 'clockWorkplaceId'),
                 $this->workplaceNameMap($workplaces),
                 $clock === null ? 0 : $this->safeHourlyWage($user, $clock->workplaceId, substr($clock->startedAt, 0, 10)),
-                $clock === null ? $this->takeClockReceipt() : null
+                $clock === null ? $this->takeClockReceipt() : null,
+                $this->foodPriceService->activePrices()
             );
         } catch (Throwable $e) {
             error_log('[work-clock] ' . $e->getMessage());
@@ -1016,7 +1019,7 @@ final class WebController
             $items = $this->payrollService->estimates($user, $from, $to);
             $filtered = array_values(array_filter($items, fn (array $item): bool => $workplaceId === null || $item['workplace']->id === $workplaceId));
 
-            return $this->payrollView->estimatePanels($filtered === [] ? $items : $filtered, $title);
+            return $this->payrollView->estimatePanels($filtered === [] ? $items : $filtered, $title, $this->foodPriceService->activePrices());
         } catch (Throwable $e) {
             error_log('[payroll] ' . $e->getMessage());
 

@@ -28,6 +28,10 @@ require_once __DIR__ . '/app/Dto/HolidaySettings.php';
 require_once __DIR__ . '/app/Repositories/PublicHolidayRepository.php';
 require_once __DIR__ . '/app/Services/HolidayApiClient.php';
 require_once __DIR__ . '/app/Services/HolidayService.php';
+require_once __DIR__ . '/app/Dto/FoodPrice.php';
+require_once __DIR__ . '/app/Dto/FoodEquivalent.php';
+require_once __DIR__ . '/app/Repositories/FoodPriceRepository.php';
+require_once __DIR__ . '/app/Services/FoodPriceService.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -81,6 +85,8 @@ use App\Repositories\WorkplaceRepository;
 use App\Repositories\PublicHolidayRepository;
 use App\Services\HolidayApiClient;
 use App\Services\HolidayService;
+use App\Repositories\FoodPriceRepository;
+use App\Services\FoodPriceService;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
@@ -373,7 +379,8 @@ $webController = new WebController(
     new WorkEntryExportView(),
     $workplaceService,
     new WorkplaceView(),
-    buildHolidayService()
+    buildHolidayService(),
+    new FoodPriceService(new FoodPriceRepository())
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);

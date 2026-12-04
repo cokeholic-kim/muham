@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Views;
 
+use App\Dto\FoodEquivalent;
+use App\Dto\FoodPrice;
 use App\Dto\PayrollAdjustment;
 use App\Dto\PayrollEstimate;
 use App\Dto\PayrollLineItem;
@@ -25,11 +27,12 @@ final class PayrollView
      * 근무지가 1곳이면 단일 패널, 여러 곳이면 합계와 근무지별 내역을 함께 보여 준다.
      *
      * @param array<int, array{workplace: Workplace, estimate: ?PayrollEstimate}> $items
+     * @param array<int, FoodPrice> $foodPrices 실수령액을 외식 메뉴로 환산할 가격표
      */
-    public function estimatePanels(array $items, string $title): string
+    public function estimatePanels(array $items, string $title, array $foodPrices = []): string
     {
         if (count($items) === 1) {
-            return $this->estimatePanel($items[0]['estimate'], $title, $this->settingsPath($items[0]['workplace']));
+            return $this->estimatePanel($items[0]['estimate'], $title, $this->settingsPath($items[0]['workplace']), $foodPrices);
         }
 
         $estimates = array_values(array_filter(array_column($items, 'estimate')));
@@ -37,18 +40,22 @@ final class PayrollView
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-3" aria-label="%1$s">
                 %2$s%3$s
-                <div class="row g-3 mb-3">%4$s</div>
-                <div class="list-group">%5$s</div>
+                <div class="row g-3 mb-2">%4$s</div>%6$s
+                <div class="list-group mt-3">%5$s</div>
             </section>',
             $this->h($title),
             $this->panelHeader($title, sprintf('근무지 %d곳 합계 · 저장된 근무 기록 기준 추정치', count($items)), '급여 설정', 'btn-outline-secondary', self::SETTINGS_PATH),
             $this->belowMinimumAlert($items),
             $this->totalCards($this->sumOf($estimates, 'grossPay'), $this->sumOf($estimates, 'totalDeduction'), $this->sumOf($estimates, 'netPay')),
-            implode('', array_map(fn (array $item): string => $this->workplaceDetail($item['workplace'], $item['estimate']), $items))
+            implode('', array_map(fn (array $item): string => $this->workplaceDetail($item['workplace'], $item['estimate']), $items)),
+            $this->foodLine($this->sumOf($estimates, 'netPay'), $foodPrices)
         );
     }
 
-    public function estimatePanel(?PayrollEstimate $estimate, string $title, string $settingsPath = self::SETTINGS_PATH): string
+    /**
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    public function estimatePanel(?PayrollEstimate $estimate, string $title, string $settingsPath = self::SETTINGS_PATH, array $foodPrices = []): string
     {
         if ($estimate === null) {
             return $this->emptyPanel($title, $settingsPath);
@@ -57,14 +64,15 @@ final class PayrollView
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-3" aria-label="%1$s">
                 %2$s%3$s
-                <div class="row g-3 mb-2">%4$s</div>
+                <div class="row g-3 mb-2">%4$s</div>%6$s
                 %5$s
             </section>',
             $this->h($title),
             $this->panelHeader($title, sprintf('%s ~ %s · 저장된 근무 기록 기준 추정치', $estimate->from, $estimate->to), '급여 설정', 'btn-outline-secondary', $settingsPath),
             $estimate->belowMinimumWage ? $this->minimumWageAlert() : '',
             $this->totalCards($estimate->grossPay(), $estimate->totalDeduction(), $estimate->netPay()),
-            $this->lineItemDetails($estimate)
+            $this->lineItemDetails($estimate),
+            $this->foodLine($estimate->netPay(), $foodPrices)
         );
     }
 
@@ -198,6 +206,26 @@ final class PayrollView
             $this->h($actionClass),
             $this->h($settingsPath),
             $this->h($actionLabel)
+        );
+    }
+
+    /**
+     * 예상 실수령액을 외식 메뉴 개수로 바꿔 보여 주는 한 줄(재미 요소).
+     *
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    private function foodLine(int $netPay, array $foodPrices): string
+    {
+        $food = FoodEquivalent::pick($netPay, $foodPrices);
+
+        if ($food === null) {
+            return '';
+        }
+
+        return sprintf(
+            '<p class="small text-secondary mb-0">예상 실수령액이면 <strong class="text-body">%s</strong> 어치예요 <span class="text-body-tertiary">· %s</span></p>',
+            $this->h($food->label()),
+            $this->h($food->food->sourceLabel())
         );
     }
 
