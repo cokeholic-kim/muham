@@ -20,6 +20,7 @@ use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
 use App\Views\WorkCalendarView;
+use App\Views\WorkEntryExportView;
 use App\Views\WorkClockView;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -46,7 +47,8 @@ final class WebController
         private readonly PayrollView $payrollView,
         private readonly WorkClockService $workClockService,
         private readonly WorkClockView $workClockView,
-        private readonly WorkCalendarView $workCalendarView
+        private readonly WorkCalendarView $workCalendarView,
+        private readonly WorkEntryExportView $workEntryExportView
     ) {
     }
 
@@ -588,6 +590,52 @@ final class WebController
 
         $payrollPanel = $this->payrollPanel($user, $from, $to, $month->format('n월') . ' 예상 급여');
         $this->render('근무 달력', $this->workCalendarView->page($month, $entries, $payrollPanel));
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function exportWorkEntriesCsv(array $query): never
+    {
+        $user = $this->requireWebUser();
+        [$from, $to] = $this->monthRange($query);
+
+        try {
+            $csv = $this->workEntryExportView->csv($this->workEntryService->list($user, ['from' => $from, 'to' => $to]));
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/work-entries/search');
+        }
+
+        $this->securityHeaders();
+        header('Content-Type: text/csv; charset=utf-8');
+        header(sprintf('Content-Disposition: attachment; filename="work-entries_%s_%s.csv"', $from, $to));
+        header('Cache-Control: no-store');
+        echo $csv;
+        exit;
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    public function printWorkEntries(array $query): never
+    {
+        $user = $this->requireWebUser();
+        [$from, $to] = $this->monthRange($query);
+
+        try {
+            $periodQuery = ['from' => $from, 'to' => $to];
+            $html = $this->workEntryExportView->printPage((string)$user['name'], $from, $to, $this->workEntryService->list($user, $periodQuery), $this->workEntryService->summary($user, $periodQuery));
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+            $this->redirect('/work-entries/search');
+        }
+
+        $this->securityHeaders();
+        header('X-Robots-Tag: noindex,nofollow');
+        header('Content-Type: text/html; charset=utf-8');
+        echo $html;
+        exit;
     }
 
     /**
@@ -2592,7 +2640,7 @@ final class WebController
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">근무시간 조회</h1><p class="text-secondary mb-0">%s ~ %s</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                <div class="d-flex gap-2 flex-wrap">%s<a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
             </div>
             <section class="border rounded-2 bg-white p-3 mb-3">
                 <form class="row g-3 align-items-end" method="get" action="/work-entries/search">
@@ -2613,6 +2661,7 @@ final class WebController
             %s',
             $this->h($from),
             $this->h($to),
+            $this->exportLinks($from, $to),
             $this->h($from),
             $this->h($to),
             $this->periodPresetLinks($from, $to),
@@ -2954,6 +3003,16 @@ HTML;
         }
 
         return sprintf('%02d:%02d', (int)$hour, (int)$minute);
+    }
+
+    private function exportLinks(string $from, string $to): string
+    {
+        $query = 'from=' . rawurlencode($from) . '&amp;to=' . rawurlencode($to);
+
+        return sprintf(
+            '<a class="btn btn-outline-primary" href="/work-entries/export.csv?%1$s">CSV 내려받기</a><a class="btn btn-outline-primary" href="/work-entries/print?%1$s" target="_blank" rel="noopener">근무확인서 인쇄</a>',
+            $query
+        );
     }
 
     /**
