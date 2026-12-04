@@ -24,6 +24,10 @@ require_once __DIR__ . '/app/Dto/Workplace.php';
 require_once __DIR__ . '/app/Repositories/WorkplaceRepository.php';
 require_once __DIR__ . '/app/Services/WorkplaceService.php';
 require_once __DIR__ . '/app/Views/WorkplaceView.php';
+require_once __DIR__ . '/app/Dto/HolidaySettings.php';
+require_once __DIR__ . '/app/Repositories/PublicHolidayRepository.php';
+require_once __DIR__ . '/app/Services/HolidayApiClient.php';
+require_once __DIR__ . '/app/Services/HolidayService.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -74,6 +78,9 @@ use App\Repositories\PayrollSettingRepository;
 use App\Repositories\PayrollWageRateRepository;
 use App\Repositories\WorkPolicyRepository;
 use App\Repositories\WorkplaceRepository;
+use App\Repositories\PublicHolidayRepository;
+use App\Services\HolidayApiClient;
+use App\Services\HolidayService;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
@@ -223,9 +230,15 @@ function buildPayrollService(AuditLogService $auditLogService, WorkEntryService 
         new PayrollCalculator(new PremiumPayCalculator()),
         $workEntryService,
         $workplaceService,
+        buildHolidayService(),
         $auditLogService,
         $requestContext
     );
+}
+
+function buildHolidayService(): HolidayService
+{
+    return new HolidayService(new PublicHolidayRepository(), new HolidayApiClient());
 }
 
 if (str_starts_with($path, '/api/')) {
@@ -359,7 +372,8 @@ $webController = new WebController(
     new WorkCalendarView(),
     new WorkEntryExportView(),
     $workplaceService,
-    new WorkplaceView()
+    new WorkplaceView(),
+    buildHolidayService()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);

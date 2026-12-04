@@ -10,7 +10,7 @@ use App\Dto\PayrollWageSchedule;
 use DateTimeImmutable;
 
 /**
- * 5인 이상 사업장 가산수당(연장·야간·휴일) 계산기. 일요일을 주휴일(휴일)로 본다.
+ * 5인 이상 사업장 가산수당(연장·야간·휴일) 계산기. 일요일(주휴일)과 관공서 공휴일을 휴일로 본다.
  * 가산분만 계산하며 기본 시급분은 기본급에 이미 포함되어 있다.
  */
 final class PremiumPayCalculator
@@ -22,30 +22,32 @@ final class PremiumPayCalculator
 
     /**
      * @param array<int, array<string, mixed>> $entries 기간이 걸친 주 전체(월~일) 범위의 근무 기록
+     * @param array<string, string> $holidays 날짜(Y-m-d) => 공휴일 이름
      * @return array<int, PayrollLineItem> 금액이 있는 가산 항목만 반환
      */
-    public function calculate(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period): array
+    public function calculate(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period, array $holidays = []): array
     {
         $items = [
-            $this->overtimePremium($policy, $schedule, $entries, $period),
+            $this->overtimePremium($policy, $schedule, $entries, $period, $holidays),
             $this->nightPremium($policy, $schedule, $entries, $period),
-            $this->holidayPremium($policy, $schedule, $entries, $period),
+            $this->holidayPremium($policy, $schedule, $entries, $period, $holidays),
         ];
 
         return array_values(array_filter($items, fn (PayrollLineItem $item): bool => $item->amount > 0));
     }
 
     /**
-     * 연장근로: 평일(월~토) 하루 8시간 초과분 + 하루 8시간 이내분의 주 합계가 40시간을 넘는 분.
+     * 연장근로: 휴일이 아닌 날 하루 8시간 초과분 + 하루 8시간 이내분의 주 합계가 40시간을 넘는 분.
      *
      * @param array<int, array<string, mixed>> $entries
+     * @param array<string, string> $holidays
      */
-    private function overtimePremium(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period): PayrollLineItem
+    private function overtimePremium(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period, array $holidays): PayrollLineItem
     {
         $minutes = 0;
         $amount = 0.0;
 
-        foreach ($this->minutesByDate($this->weekdayEntries($entries)) as $date => $dayMinutes) {
+        foreach ($this->minutesByDate($this->weekdayEntries($entries, $holidays)) as $date => $dayMinutes) {
             $excess = max(0, $dayMinutes - $policy->dailyRegularMinutes);
 
             if ($period->contains($date) && $excess > 0) {
@@ -54,7 +56,7 @@ final class PremiumPayCalculator
             }
         }
 
-        [$weeklyMinutes, $weeklyAmount] = $this->weeklyOvertime($policy, $schedule, $entries, $period);
+        [$weeklyMinutes, $weeklyAmount] = $this->weeklyOvertime($policy, $schedule, $this->weekdayEntries($entries, $holidays), $period);
 
         return $this->item('연장근로 가산', $minutes + $weeklyMinutes, $amount + $weeklyAmount, $policy->premiumRate);
     }
@@ -62,14 +64,14 @@ final class PremiumPayCalculator
     /**
      * 주 단위 연장분은 주휴일(일요일)이 기간 안에 있는 주에만 반영한다.
      *
-     * @param array<int, array<string, mixed>> $entries
+     * @param array<int, array<string, mixed>> $entries 휴일 근무를 뺀 근무 기록
      * @return array{0: int, 1: float}
      */
     private function weeklyOvertime(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period): array
     {
         $regularByWeek = [];
 
-        foreach ($this->minutesByDate($this->weekdayEntries($entries)) as $date => $dayMinutes) {
+        foreach ($this->minutesByDate($entries) as $date => $dayMinutes) {
             $sunday = $this->sundayOf($date);
             $regularByWeek[$sunday] = ($regularByWeek[$sunday] ?? 0) + min($dayMinutes, $policy->dailyRegularMinutes);
         }
@@ -132,15 +134,16 @@ final class PremiumPayCalculator
     }
 
     /**
-     * 휴일근로: 일요일 근무 중 8시간 이내는 50%, 초과분은 100% 가산.
+     * 휴일근로: 일요일·공휴일 근무 중 8시간 이내는 50%, 초과분은 100% 가산.
      *
      * @param array<int, array<string, mixed>> $entries
+     * @param array<string, string> $holidays
      */
-    private function holidayPremium(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period): PayrollLineItem
+    private function holidayPremium(PayrollPolicy $policy, PayrollWageSchedule $schedule, array $entries, PayrollPeriod $period, array $holidays): PayrollLineItem
     {
         $minutes = 0;
         $amount = 0.0;
-        $holidayEntries = array_filter($entries, fn (array $entry): bool => $this->isSunday((string)$entry['work_date']));
+        $holidayEntries = array_filter($entries, fn (array $entry): bool => $this->isHoliday((string)$entry['work_date'], $holidays));
 
         foreach ($this->minutesByDate($holidayEntries) as $date => $dayMinutes) {
             if (!$period->contains($date)) {
@@ -154,16 +157,17 @@ final class PremiumPayCalculator
             $minutes += $dayMinutes;
         }
 
-        return new PayrollLineItem('휴일근로 가산', (int)round($amount), sprintf('일요일(주휴일) 근무 %s, 8시간 이내 %s · 초과 %s', $this->formatMinutes($minutes), $this->formatPercent($policy->premiumRate), $this->formatPercent($policy->holidayOvertimePremiumRate)));
+        return new PayrollLineItem('휴일근로 가산', (int)round($amount), sprintf('일요일·공휴일 근무 %s, 8시간 이내 %s · 초과 %s', $this->formatMinutes($minutes), $this->formatPercent($policy->premiumRate), $this->formatPercent($policy->holidayOvertimePremiumRate)));
     }
 
     /**
      * @param array<int, array<string, mixed>> $entries
+     * @param array<string, string> $holidays
      * @return array<int, array<string, mixed>>
      */
-    private function weekdayEntries(array $entries): array
+    private function weekdayEntries(array $entries, array $holidays): array
     {
-        return array_filter($entries, fn (array $entry): bool => !$this->isSunday((string)$entry['work_date']));
+        return array_filter($entries, fn (array $entry): bool => !$this->isHoliday((string)$entry['work_date'], $holidays));
     }
 
     /**
@@ -180,6 +184,14 @@ final class PremiumPayCalculator
         }
 
         return $result;
+    }
+
+    /**
+     * @param array<string, string> $holidays
+     */
+    private function isHoliday(string $date, array $holidays): bool
+    {
+        return isset($holidays[$date]) || $this->isSunday($date);
     }
 
     private function isSunday(string $date): bool

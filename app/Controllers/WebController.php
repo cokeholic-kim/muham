@@ -11,6 +11,7 @@ use App\Services\AdminAiUserService;
 use App\Services\AppSettingService;
 use App\Services\AuditLogService;
 use App\Services\CsrfService;
+use App\Services\HolidayService;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollService;
 use App\Services\SessionService;
@@ -53,7 +54,8 @@ final class WebController
         private readonly WorkCalendarView $workCalendarView,
         private readonly WorkEntryExportView $workEntryExportView,
         private readonly WorkplaceService $workplaceService,
-        private readonly WorkplaceView $workplaceView
+        private readonly WorkplaceView $workplaceView,
+        private readonly HolidayService $holidayService
     ) {
     }
 
@@ -597,7 +599,8 @@ final class WebController
         }
 
         $payrollPanel = $this->payrollPanel($user, $from, $to, $month->format('n월') . ' 예상 급여');
-        $this->render('근무 달력', $this->workCalendarView->page($month, $entries, $payrollPanel));
+        $holidays = $this->holidayService->namesBetween($from, $to);
+        $this->render('근무 달력', $this->workCalendarView->page($month, $entries, $payrollPanel, $holidays));
     }
 
     /**

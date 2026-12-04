@@ -36,6 +36,7 @@ final class PayrollService
         private readonly PayrollCalculator $calculator,
         private readonly WorkEntryService $workEntryService,
         private readonly WorkplaceService $workplaceService,
+        private readonly HolidayService $holidayService,
         private readonly AuditLogService $auditLogService,
         /** @var array<string, string|null> */
         private readonly array $requestContext
@@ -123,7 +124,9 @@ final class PayrollService
             'includeUnassigned' => $isDefault,
         ]);
 
-        return $this->calculator->calculate($setting, $this->policy(), $schedule, $this->listAdjustments($actor, $workplace), $entries, $period);
+        $holidays = $setting->fiveOrMoreEmployees ? $this->holidayService->namesBetween($period->weekAlignedFrom(), $period->weekAlignedTo()) : [];
+
+        return $this->calculator->calculate($setting, $this->policy(), $schedule, $this->listAdjustments($actor, $workplace), $entries, $period, $holidays);
     }
 
     /**

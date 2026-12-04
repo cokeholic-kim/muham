@@ -30,6 +30,7 @@ final class PayrollCalculator
     /**
      * @param array<int, PayrollAdjustment> $adjustments
      * @param array<int, array<string, mixed>> $entries 기간이 걸친 주 전체(월~일) 범위의 근무 기록
+     * @param array<string, string> $holidays 날짜(Y-m-d) => 공휴일 이름
      */
     public function calculate(
         PayrollSetting $setting,
@@ -37,10 +38,11 @@ final class PayrollCalculator
         PayrollWageSchedule $schedule,
         array $adjustments,
         array $entries,
-        PayrollPeriod $period
+        PayrollPeriod $period,
+        array $holidays = []
     ): PayrollEstimate {
         $periodEntries = array_values(array_filter($entries, fn (array $entry): bool => $period->contains((string)$entry['work_date'])));
-        $earnings = $this->earnings($setting, $policy, $schedule, $adjustments, $entries, $periodEntries, $period);
+        $earnings = $this->earnings($setting, $policy, $schedule, $adjustments, $entries, $periodEntries, $period, $holidays);
         $gross = $this->sumAmounts($earnings);
         $deductions = [...$this->statutoryDeductions($setting, $policy, $gross), ...$this->customItems($adjustments, true, $period)];
 
@@ -59,6 +61,7 @@ final class PayrollCalculator
      * @param array<int, PayrollAdjustment> $adjustments
      * @param array<int, array<string, mixed>> $entries
      * @param array<int, array<string, mixed>> $periodEntries
+     * @param array<string, string> $holidays
      * @return array<int, PayrollLineItem>
      */
     private function earnings(
@@ -68,7 +71,8 @@ final class PayrollCalculator
         array $adjustments,
         array $entries,
         array $periodEntries,
-        PayrollPeriod $period
+        PayrollPeriod $period,
+        array $holidays
     ): array {
         $items = [$this->basePay($schedule, $periodEntries)];
 
@@ -77,7 +81,7 @@ final class PayrollCalculator
         }
 
         if ($setting->fiveOrMoreEmployees) {
-            $items = [...$items, ...$this->premiumPayCalculator->calculate($policy, $schedule, $entries, $period)];
+            $items = [...$items, ...$this->premiumPayCalculator->calculate($policy, $schedule, $entries, $period, $holidays)];
         }
 
         return [...$items, ...$this->customItems($adjustments, false, $period)];
