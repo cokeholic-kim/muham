@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Dto\ClockReceipt;
 use App\Config\Env;
 use App\Database\HealthCheck;
 use App\Middleware\AuthMiddleware;
@@ -747,13 +748,9 @@ final class WebController
     {
         $this->handleRedirectAction($payload, '/work-entries', function (array $user): string {
             $entry = $this->workClockService->clockOut($user);
+            $this->storeClockReceipt($user, $entry);
 
-            return sprintf(
-                '퇴근 기록을 저장했습니다. (%s~%s, 휴게 %d분) 시간이 다르면 최근 근무 기록에서 수정해 주세요.',
-                substr((string)$entry['start_at'], 11, 5),
-                substr((string)$entry['end_at'], 11, 5),
-                (int)$entry['break_minutes']
-            );
+            return '퇴근 기록을 저장했습니다. 시간이 다르면 최근 근무 기록에서 수정해 주세요.';
         });
     }
 
@@ -934,17 +931,56 @@ final class WebController
         try {
             $workplaces = $this->workplaceService->list($user);
             $lastWorkplaceId = (int)($this->workEntryService->lastEntryTimes($user)['workplaceId'] ?? 0);
+            $clock = $this->workClockService->running($user);
 
             return $this->workClockView->panel(
-                $this->workClockService->running($user),
+                $clock,
                 CsrfService::input(),
                 $this->workplaceView->selectField($workplaces, $lastWorkplaceId, 'clockWorkplaceId'),
-                $this->workplaceNameMap($workplaces)
+                $this->workplaceNameMap($workplaces),
+                $clock === null ? 0 : $this->safeHourlyWage($user, $clock->workplaceId, substr($clock->startedAt, 0, 10)),
+                $clock === null ? $this->takeClockReceipt() : null
             );
         } catch (Throwable $e) {
             error_log('[work-clock] ' . $e->getMessage());
 
             return '';
+        }
+    }
+
+    /**
+     * 퇴근 정산 카드는 다음 화면에서 한 번만 보여 준다. 시급 조회 실패는 금액 없이 보여 준다.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $entry
+     */
+    private function storeClockReceipt(array $user, array $entry): void
+    {
+        $wage = $this->safeHourlyWage($user, $entry['workplace_id'] ?? null, (string)$entry['work_date']);
+        SessionService::start();
+        $_SESSION['clockReceipt'] = ClockReceipt::fromEntry($entry, $wage)->toArray();
+    }
+
+    private function takeClockReceipt(): ?ClockReceipt
+    {
+        SessionService::start();
+        $data = $_SESSION['clockReceipt'] ?? null;
+        unset($_SESSION['clockReceipt']);
+
+        return is_array($data) ? ClockReceipt::fromArray($data) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     */
+    private function safeHourlyWage(array $user, mixed $workplaceId, string $date): int
+    {
+        try {
+            return $this->payrollService->hourlyWageOn($user, $workplaceId, $date);
+        } catch (Throwable $e) {
+            error_log('[work-clock] ' . $e->getMessage());
+
+            return 0;
         }
     }
 

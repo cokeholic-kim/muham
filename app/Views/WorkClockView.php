@@ -3,26 +3,38 @@ declare(strict_types=1);
 
 namespace App\Views;
 
+use App\Dto\ClockReceipt;
 use App\Dto\WorkClock;
 use DateTimeImmutable;
 
 final class WorkClockView
 {
     private const BASE_PATH = '/work-clock';
+    private const SETTINGS_PATH = '/payroll-settings';
+    // 미터기 금액이 올라가는 단위(원)
+    private const AMOUNT_STEP = 10;
+    private const SECONDS_PER_HOUR = 3600;
 
     /**
      * @param string $workplaceField 근무지 선택 상자(근무지 1곳이면 숨은 값)
      * @param array<int, string> $workplaceNames 근무지 ID => 이름
+     * @param int $hourlyWage 근무 중인 근무지의 오늘 시급(없으면 0)
      */
-    public function panel(?WorkClock $clock, string $csrfInput, string $workplaceField, array $workplaceNames): string
-    {
+    public function panel(
+        ?WorkClock $clock,
+        string $csrfInput,
+        string $workplaceField,
+        array $workplaceNames,
+        int $hourlyWage = 0,
+        ?ClockReceipt $receipt = null
+    ): string {
         if ($clock === null) {
-            return $this->idlePanel($csrfInput, $workplaceField);
+            return $this->styles() . ($receipt === null ? '' : $this->receiptCard($receipt)) . $this->idlePanel($csrfInput, $workplaceField);
         }
 
         $workplaceLabel = count($workplaceNames) > 1 ? ($workplaceNames[(int)$clock->workplaceId] ?? '') : '';
 
-        return $this->runningPanel($clock, $csrfInput, $workplaceLabel);
+        return $this->styles() . $this->runningPanel($clock, $csrfInput, $workplaceLabel, $hourlyWage) . $this->meterScript();
     }
 
     private function idlePanel(string $csrfInput, string $workplaceField): string
@@ -38,58 +50,222 @@ final class WorkClockView
         );
     }
 
-    private function runningPanel(WorkClock $clock, string $csrfInput, string $workplaceLabel): string
+    private function runningPanel(WorkClock $clock, string $csrfInput, string $workplaceLabel, int $hourlyWage): string
     {
         $startedAt = new DateTimeImmutable($clock->startedAt);
+        $now = new DateTimeImmutable();
 
         return sprintf(
-            '<section class="border border-success rounded-2 bg-white p-3 mb-3" aria-label="출퇴근">
-                <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                    <div>
-                        <div class="badge text-bg-success mb-2">근무 중%s</div>
-                        <h2 class="h5 mb-1">%s 출근 · <span id="clockElapsed" data-started="%d">%s</span> 경과</h2>
-                        <p class="text-secondary small mb-0">퇴근하면 휴게시간은 법정 기준으로 자동 계산되며, 저장 후 수정할 수 있습니다.</p>
-                    </div>
-                    <div class="d-flex gap-2">
-                        <form method="post" action="%s/out">%s<button class="btn btn-primary btn-lg" type="submit">퇴근하기</button></form>
-                        <form method="post" action="%s/cancel" onsubmit="return confirm(\'출근 기록을 취소할까요? 근무 기록은 저장되지 않습니다.\');">%s<button class="btn btn-outline-secondary btn-lg" type="submit">출근 취소</button></form>
-                    </div>
-                </div>
-            </section>%s',
-            $workplaceLabel === '' ? '' : ' · ' . $this->h($workplaceLabel),
-            $this->h($startedAt->format('n월 j일 H:i')),
+            '<section id="clockMeter" class="clock-meter rounded-3 p-3 mb-3" aria-label="출퇴근" data-started="%d" data-server-now="%d" data-wage="%d" data-step="%d">
+                <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-3">%s%s</div>
+                %s
+            </section>',
             $startedAt->getTimestamp(),
-            $this->h($this->formatElapsed($clock->elapsedMinutes(new DateTimeImmutable()))),
-            self::BASE_PATH,
-            $csrfInput,
-            self::BASE_PATH,
-            $csrfInput,
-            $this->elapsedScript()
+            $now->getTimestamp(),
+            $hourlyWage,
+            self::AMOUNT_STEP,
+            $this->elapsedBlock($startedAt, $now, $workplaceLabel),
+            $this->amountBlock($clock, $hourlyWage, $now->getTimestamp() - $startedAt->getTimestamp()),
+            $this->meterActions($csrfInput)
         );
     }
 
-    private function elapsedScript(): string
+    private function elapsedBlock(DateTimeImmutable $startedAt, DateTimeImmutable $now, string $workplaceLabel): string
+    {
+        return sprintf(
+            '<div>
+                <div class="clock-meter-badge"><span class="clock-meter-dot" aria-hidden="true"></span>근무 중%s</div>
+                <div class="clock-meter-label">경과 시간</div>
+                <div class="clock-meter-time" id="clockElapsed">%s</div>
+                <div class="clock-meter-sub">%s 출근</div>
+            </div>',
+            $workplaceLabel === '' ? '' : ' · ' . $this->h($workplaceLabel),
+            $this->h($this->formatClock(max(0, $now->getTimestamp() - $startedAt->getTimestamp()))),
+            $this->h($startedAt->format('n월 j일 H:i'))
+        );
+    }
+
+    private function amountBlock(WorkClock $clock, int $hourlyWage, int $elapsedSeconds): string
+    {
+        if ($hourlyWage <= 0) {
+            return sprintf(
+                '<div class="ms-auto text-end"><div class="clock-meter-label">지금까지 예상 금액</div><a class="btn btn-sm btn-outline-warning mt-1" href="%s">시급을 입력하면 금액이 올라가요</a></div>',
+                $this->h($this->settingsPath($clock->workplaceId))
+            );
+        }
+
+        $amount = $this->meterAmount($elapsedSeconds, $hourlyWage);
+
+        return sprintf(
+            '<div class="ms-auto text-end">
+                <div class="clock-meter-label">지금까지 예상 금액</div>
+                <div class="clock-meter-amount"><span aria-hidden="true">₩ </span><span id="clockOdo" class="odo" aria-label="약 %1$s원">%1$s</span></div>
+                <div class="clock-meter-sub">시급 %2$s원 · 휴게시간 차감 전 · 참고용</div>
+            </div>',
+            $this->h(number_format($amount)),
+            $this->h(number_format($hourlyWage))
+        );
+    }
+
+    private function meterActions(string $csrfInput): string
+    {
+        return sprintf(
+            '<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                <p class="clock-meter-sub mb-0">퇴근하면 휴게시간은 법정 기준으로 자동 계산되며, 저장 후 수정할 수 있습니다.</p>
+                <div class="d-flex gap-2 ms-auto">
+                    <form method="post" action="%1$s/out">%2$s<button class="btn btn-warning btn-lg fw-semibold" type="submit">퇴근하기</button></form>
+                    <form method="post" action="%1$s/cancel" onsubmit="return confirm(\'출근 기록을 취소할까요? 근무 기록은 저장되지 않습니다.\');">%2$s<button class="btn btn-outline-light btn-lg" type="submit">출근 취소</button></form>
+                </div>
+            </div>',
+            self::BASE_PATH,
+            $csrfInput
+        );
+    }
+
+    private function receiptCard(ClockReceipt $receipt): string
+    {
+        return sprintf(
+            '<section class="clock-receipt border border-primary-subtle rounded-3 bg-white p-3 mb-3" aria-label="오늘 근무 정산">
+                <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
+                    <div><div class="small text-secondary">수고하셨어요! 오늘 근무가 저장됐어요</div><div class="fw-semibold">%s ~ %s · 휴게 %d분 · 실근무 %s</div></div>
+                    %s
+                </div>
+            </section>%s',
+            $this->h($receipt->startTime),
+            $this->h($receipt->endTime),
+            $receipt->breakMinutes,
+            $this->h(sprintf('%d시간 %02d분', intdiv($receipt->workMinutes, 60), $receipt->workMinutes % 60)),
+            $this->receiptAmount($receipt),
+            $receipt->hourlyWage > 0 ? $this->receiptScript() : ''
+        );
+    }
+
+    private function receiptAmount(ClockReceipt $receipt): string
+    {
+        if ($receipt->hourlyWage <= 0) {
+            return sprintf('<a class="btn btn-sm btn-outline-primary" href="%s">시급을 입력하면 금액도 계산해 드려요</a>', $this->h($this->settingsPath($receipt->workplaceId)));
+        }
+
+        return sprintf(
+            '<div class="ms-auto text-end"><div class="small text-secondary">기본급 기준 약</div><div class="fs-3 fw-bold text-primary" id="receiptAmount" data-amount="%d">%s원</div></div>',
+            $receipt->amount(),
+            $this->h(number_format($receipt->amount()))
+        );
+    }
+
+    private function meterAmount(int $elapsedSeconds, int $hourlyWage): int
+    {
+        $raw = intdiv(max(0, $elapsedSeconds) * $hourlyWage, self::SECONDS_PER_HOUR);
+
+        return intdiv($raw, self::AMOUNT_STEP) * self::AMOUNT_STEP;
+    }
+
+    private function settingsPath(?int $workplaceId): string
+    {
+        return self::SETTINGS_PATH . ($workplaceId === null ? '' : '?workplace=' . $workplaceId);
+    }
+
+    private function formatClock(int $seconds): string
+    {
+        return sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+    }
+
+    private function styles(): string
+    {
+        return <<<'HTML'
+<style>
+.clock-meter{background:#111827;color:#f9fafb;border:2px solid #f59e0b}
+.clock-meter-badge{display:inline-flex;align-items:center;gap:.45rem;font-size:.8rem;color:#fcd34d;margin-bottom:.5rem}
+.clock-meter-dot{width:.55rem;height:.55rem;border-radius:50%;background:#22c55e;animation:clockPulse 1.6s infinite}
+.clock-meter-label{font-size:.75rem;color:#9ca3af}
+.clock-meter-sub{font-size:.75rem;color:#9ca3af}
+.clock-meter-time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1.75rem;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.clock-meter-amount{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:2.25rem;font-weight:700;color:#fbbf24;line-height:1.2;text-shadow:0 0 12px rgba(251,191,36,.35);white-space:nowrap}
+.odo{display:inline-flex}
+.odo-digit{display:inline-block;height:1.2em;overflow:hidden;vertical-align:top}
+.odo-strip{display:flex;flex-direction:column;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.odo-instant .odo-strip{transition:none}
+.odo-strip span{display:block;height:1.2em;line-height:1.2em;text-align:center}
+.clock-receipt{animation:receiptIn .5s ease-out}
+@keyframes clockPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 .5rem rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+@keyframes receiptIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.odo-strip{transition:none}.clock-meter-dot,.clock-receipt{animation:none}}
+</style>
+HTML;
+    }
+
+    private function meterScript(): string
     {
         return <<<'HTML'
 <script>
 (function () {
-    var el = document.getElementById('clockElapsed');
-    if (!el) { return; }
-    var started = parseInt(el.dataset.started, 10) * 1000;
-    function render() {
-        var minutes = Math.max(0, Math.floor((Date.now() - started) / 60000));
-        el.textContent = Math.floor(minutes / 60) + '시간 ' + String(minutes % 60).padStart(2, '0') + '분';
+    var meter = document.getElementById('clockMeter');
+    if (!meter) { return; }
+    var started = parseInt(meter.dataset.started, 10) * 1000;
+    var offset = parseInt(meter.dataset.serverNow, 10) * 1000 - Date.now();
+    var wage = parseInt(meter.dataset.wage, 10) || 0;
+    var step = parseInt(meter.dataset.step, 10) || 1;
+    var timeEl = document.getElementById('clockElapsed');
+    var odo = document.getElementById('clockOdo');
+    function pad(n) { return String(n).padStart(2, '0'); }
+    // 서버 기준 출근 시각과의 차이로 매번 다시 계산해 탭이 잠들어도 어긋나지 않게 한다
+    function elapsed() { return Math.max(0, Math.floor((Date.now() + offset - started) / 1000)); }
+    function renderTime(s) { timeEl.textContent = pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
+    function digitCell() {
+        var cell = document.createElement('span'), strip = document.createElement('span');
+        cell.className = 'odo-digit'; strip.className = 'odo-strip'; cell.setAttribute('aria-hidden', 'true');
+        for (var d = 0; d < 10; d++) { var n = document.createElement('span'); n.textContent = d; strip.appendChild(n); }
+        cell.appendChild(strip);
+        return cell;
     }
-    render();
-    setInterval(render, 30000);
+    function buildOdo(text) {
+        odo.textContent = '';
+        text.split('').forEach(function (ch) {
+            if (/\d/.test(ch)) { odo.appendChild(digitCell()); return; }
+            var sep = document.createElement('span'); sep.textContent = ch; sep.setAttribute('aria-hidden', 'true'); odo.appendChild(sep);
+        });
+    }
+    function renderAmount(s) {
+        if (!odo || wage <= 0) { return; }
+        var text = (Math.floor(s * wage / 3600 / step) * step).toLocaleString('ko-KR');
+        if (odo.dataset.text === text) { return; }
+        // 처음 그리거나 자릿수가 바뀌면 굴리지 않고 바로 맞춘 뒤, 이후 변화만 굴린다
+        var rebuilt = !odo.dataset.text || odo.dataset.text.length !== text.length;
+        if (rebuilt) { odo.classList.add('odo-instant'); buildOdo(text); }
+        var strips = odo.querySelectorAll('.odo-strip'), digits = text.replace(/\D/g, '');
+        for (var i = 0; i < strips.length; i++) { strips[i].style.transform = 'translateY(-' + (parseInt(digits[i], 10) * 1.2) + 'em)'; }
+        if (rebuilt) { void odo.offsetHeight; odo.classList.remove('odo-instant'); }
+        odo.dataset.text = text;
+        odo.setAttribute('aria-label', '약 ' + text + '원');
+    }
+    function tick() { var s = elapsed(); renderTime(s); renderAmount(s); }
+    tick();
+    setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
 })();
 </script>
 HTML;
     }
 
-    private function formatElapsed(int $minutes): string
+    private function receiptScript(): string
     {
-        return sprintf('%d시간 %02d분', intdiv($minutes, 60), $minutes % 60);
+        return <<<'HTML'
+<script>
+(function () {
+    var el = document.getElementById('receiptAmount');
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { return; }
+    var target = parseInt(el.dataset.amount, 10) || 0, duration = 1200, begin = null;
+    // 0원부터 정산 금액까지 빠르게 세어 올라가는 연출
+    function frame(ts) {
+        if (begin === null) { begin = ts; }
+        var p = Math.min(1, (ts - begin) / duration), eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(target * eased).toLocaleString('ko-KR') + '원';
+        if (p < 1) { requestAnimationFrame(frame); }
+    }
+    requestAnimationFrame(frame);
+})();
+</script>
+HTML;
     }
 
     private function h(string $value): string

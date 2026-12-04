@@ -67,6 +67,18 @@ final class PayrollService
         return new PayrollWageSchedule($this->wageRateRepository->listActive((int)$actor['id'], $workplace->id));
     }
 
+    /**
+     * 근무지에 그 날짜 기준으로 적용되는 시급. 시급이 없으면 0을 돌려준다.
+     *
+     * @param array<string, mixed> $actor
+     */
+    public function hourlyWageOn(array $actor, mixed $workplaceId, string $date): int
+    {
+        $workplace = $this->workplaceService->pick($actor, $workplaceId);
+
+        return $this->wageSchedule($actor, $workplace)->rateOn($date);
+    }
+
     public function policy(): PayrollPolicy
     {
         return $this->policyRepository->load();

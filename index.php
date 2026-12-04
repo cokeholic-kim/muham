@@ -44,6 +44,7 @@ require_once __DIR__ . '/app/Services/PayrollCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollService.php';
 require_once __DIR__ . '/app/Views/PayrollView.php';
 require_once __DIR__ . '/app/Dto/WorkClock.php';
+require_once __DIR__ . '/app/Dto/ClockReceipt.php';
 require_once __DIR__ . '/app/Repositories/WorkClockRepository.php';
 require_once __DIR__ . '/app/Services/WorkClockService.php';
 require_once __DIR__ . '/app/Views/WorkClockView.php';
