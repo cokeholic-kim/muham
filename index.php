@@ -38,6 +38,10 @@ require_once __DIR__ . '/app/Dto/BreakTimePolicy.php';
 require_once __DIR__ . '/app/Services/PayrollCalculator.php';
 require_once __DIR__ . '/app/Services/PayrollService.php';
 require_once __DIR__ . '/app/Views/PayrollView.php';
+require_once __DIR__ . '/app/Dto/WorkClock.php';
+require_once __DIR__ . '/app/Repositories/WorkClockRepository.php';
+require_once __DIR__ . '/app/Services/WorkClockService.php';
+require_once __DIR__ . '/app/Views/WorkClockView.php';
 require_once __DIR__ . '/app/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/WebhookController.php';
@@ -61,9 +65,11 @@ use App\Repositories\PayrollPolicyRepository;
 use App\Repositories\PayrollSettingRepository;
 use App\Repositories\PayrollWageRateRepository;
 use App\Repositories\WorkPolicyRepository;
+use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
 use App\Services\PayrollService;
+use App\Services\WorkClockService;
 use App\Services\RememberMeService;
 use App\Services\SessionService;
 use App\Services\SupportInquiryService;
@@ -73,6 +79,7 @@ use App\Services\WebhookService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
+use App\Views\WorkClockView;
 
 Env::load(__DIR__ . '/.env');
 date_default_timezone_set(Env::get('APP_TIMEZONE', 'Asia/Seoul'));
@@ -316,7 +323,9 @@ $webController = new WebController(
     $auditLogService,
     $webhookService,
     $payrollService,
-    new PayrollView()
+    new PayrollView(),
+    new WorkClockService(new WorkClockRepository(), $workEntryService, $auditLogService, $requestContext),
+    new WorkClockView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -451,6 +460,18 @@ if (preg_match('#^/payroll-settings/wage-rates/([1-9][0-9]*)/delete$#', $path, $
 
 if (preg_match('#^/payroll-settings/adjustments/([1-9][0-9]*)/delete$#', $path, $matches) === 1 && $method === 'POST') {
     $webController->deletePayrollAdjustment((int)$matches[1], $_POST);
+}
+
+if ($path === '/work-clock/in' && $method === 'POST') {
+    $webController->clockIn($_POST);
+}
+
+if ($path === '/work-clock/out' && $method === 'POST') {
+    $webController->clockOut($_POST);
+}
+
+if ($path === '/work-clock/cancel' && $method === 'POST') {
+    $webController->cancelClockIn($_POST);
 }
 
 if ($path === '/work-entries' && $routeMethod === 'GET') {

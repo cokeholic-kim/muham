@@ -15,9 +15,11 @@ use App\Services\PayrollService;
 use App\Services\SessionService;
 use App\Services\SupportInquiryService;
 use App\Services\WebhookService;
+use App\Services\WorkClockService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
 use App\Views\PayrollView;
+use App\Views\WorkClockView;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -39,7 +41,9 @@ final class WebController
         private readonly AuditLogService $auditLogService,
         private readonly WebhookService $webhookService,
         private readonly PayrollService $payrollService,
-        private readonly PayrollView $payrollView
+        private readonly PayrollView $payrollView,
+        private readonly WorkClockService $workClockService,
+        private readonly WorkClockView $workClockView
     ) {
     }
 
@@ -493,8 +497,9 @@ final class WebController
             $this->flash('danger', $e->getMessage());
         }
 
+        $topPanels = $this->clockPanel($user);
         $payrollPanel = $this->payrollPanel($user, $monthFrom, date('Y-m-t'), '이번 달 예상 급여');
-        $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting, $payrollPanel));
+        $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting, $topPanels, $payrollPanel));
     }
 
     /**
@@ -622,6 +627,87 @@ final class WebController
     }
 
     /**
+     * @param array<string, mixed> $payload
+     */
+    public function clockIn(array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/work-entries', function (array $user): string {
+            $clock = $this->workClockService->clockIn($user);
+
+            return sprintf('%s에 출근했습니다.', substr($clock->startedAt, 11, 5));
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function clockOut(array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/work-entries', function (array $user): string {
+            $entry = $this->workClockService->clockOut($user);
+
+            return sprintf(
+                '퇴근 기록을 저장했습니다. (%s~%s, 휴게 %d분) 시간이 다르면 최근 근무 기록에서 수정해 주세요.',
+                substr((string)$entry['start_at'], 11, 5),
+                substr((string)$entry['end_at'], 11, 5),
+                (int)$entry['break_minutes']
+            );
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function cancelClockIn(array $payload): never
+    {
+        $this->handleRedirectAction($payload, '/work-entries', function (array $user): string {
+            $this->workClockService->cancel($user);
+
+            return '출근 기록을 취소했습니다.';
+        });
+    }
+
+    /**
+     * POST 공통 흐름: 로그인·CSRF 검증 → 작업 실행(성공 메시지 반환) → 결과 메시지 → 지정 경로로 이동
+     *
+     * @param array<string, mixed> $payload
+     * @param callable(array<string, mixed>): string $action
+     */
+    private function handleRedirectAction(array $payload, string $redirectPath, callable $action): never
+    {
+        $user = $this->requireWebUser();
+
+        if (!$this->validateCsrf($payload)) {
+            $this->flash('danger', '요청 보안 토큰이 올바르지 않습니다.');
+            $this->redirect($redirectPath);
+        }
+
+        try {
+            $this->flash('success', $action($user));
+        } catch (Throwable $e) {
+            $this->flash('danger', $e->getMessage());
+        }
+
+        $this->redirect($redirectPath);
+    }
+
+    /**
+     * 출퇴근 상태 조회 실패가 홈 화면 전체를 막지 않도록 패널만 생략한다.
+     *
+     * @param array<string, mixed> $user
+     */
+    private function clockPanel(array $user): string
+    {
+        try {
+            return $this->workClockView->panel($this->workClockService->running($user), CsrfService::input());
+        } catch (Throwable $e) {
+            error_log('[work-clock] ' . $e->getMessage());
+
+            return '';
+        }
+    }
+
+    /**
      * 급여 설정 POST 공통 흐름: 로그인·CSRF 검증 → 작업 실행 → 결과 메시지 → 설정 화면으로 이동
      *
      * @param array<string, mixed> $payload
@@ -629,21 +715,11 @@ final class WebController
      */
     private function handlePayrollAction(array $payload, string $successMessage, callable $action): never
     {
-        $user = $this->requireWebUser();
-
-        if (!$this->validateCsrf($payload)) {
-            $this->flash('danger', '요청 보안 토큰이 올바르지 않습니다.');
-            $this->redirect('/payroll-settings');
-        }
-
-        try {
+        $this->handleRedirectAction($payload, '/payroll-settings', function (array $user) use ($action, $successMessage): string {
             $action($user);
-            $this->flash('success', $successMessage);
-        } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
-        }
 
-        $this->redirect('/payroll-settings');
+            return $successMessage;
+        });
     }
 
     /**
@@ -1456,7 +1532,7 @@ final class WebController
      * @param array<string, mixed> $summary
      * @param array<string, mixed>|null $notificationSetting
      */
-    private function workEntriesHomePage(array $user, array $entries, array $summary, ?array $notificationSetting, string $payrollPanel): string
+    private function workEntriesHomePage(array $user, array $entries, array $summary, ?array $notificationSetting, string $topPanels, string $payrollPanel): string
     {
         $adminAction = ($user['role'] ?? '') === 'admin'
             ? '<a class="btn btn-outline-primary" href="/admin/ai-users">AI 사용자 관리</a><a class="btn btn-outline-primary" href="/admin/support-inquiries">문의 관리</a>'
@@ -1467,6 +1543,7 @@ final class WebController
                 <div><h1 class="h3 mb-1">근무 기록</h1><p class="text-secondary mb-0">%s · %s</p></div>
                 <div class="d-flex gap-2 flex-wrap">%s<form method="post" action="/logout">%s<button class="btn btn-outline-secondary" type="submit">로그아웃</button></form></div>
             </div>
+            %s
             <section class="row g-3 mb-3">
                 %s
             </section>
@@ -1491,6 +1568,7 @@ final class WebController
             $this->h((string)$user['email']),
             $adminAction,
             CsrfService::input(),
+            $topPanels,
             $this->dashboardSummaryCards($summary, $notificationSetting),
             $payrollPanel,
             $this->quickActionCards(),
