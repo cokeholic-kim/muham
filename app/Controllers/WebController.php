@@ -13,6 +13,8 @@ use App\Services\AppSettingService;
 use App\Services\AuditLogService;
 use App\Services\CsrfService;
 use App\Services\FoodPriceService;
+use App\Services\MeterPreferenceService;
+use App\Views\MeterSettingsView;
 use App\Services\WageBenchmarkService;
 use App\Views\WageComparisonView;
 use App\Services\HolidayService;
@@ -62,7 +64,9 @@ final class WebController
         private readonly HolidayService $holidayService,
         private readonly FoodPriceService $foodPriceService,
         private readonly WageBenchmarkService $wageBenchmarkService,
-        private readonly WageComparisonView $wageComparisonView
+        private readonly WageComparisonView $wageComparisonView,
+        private readonly MeterPreferenceService $meterPreferenceService,
+        private readonly MeterSettingsView $meterSettingsView
     ) {
     }
 
@@ -742,6 +746,45 @@ final class WebController
         });
     }
 
+    public function meterSettingsForm(): never
+    {
+        $user = $this->requireWebUser();
+        $preference = $this->meterPreferenceService->forUser($user);
+        $preview = $this->workClockView->preview($preference, $this->previewHourlyWage($user), $this->foodPriceService->activePrices());
+
+        $this->render('미터기 꾸미기', $this->meterSettingsView->page($preference, $preview, CsrfService::input()));
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function saveMeterSettings(array $payload): never
+    {
+        $this->handleRedirectAction($payload, WorkClockView::CUSTOMIZE_PATH, function (array $user) use ($payload): string {
+            $this->meterPreferenceService->save($user, $payload);
+
+            return '미터기 꾸미기를 저장했습니다. 다음 출근부터 적용돼요.';
+        });
+    }
+
+    /**
+     * 미리보기 금액: 기본 근무지의 오늘 시급, 없으면 최저시급으로 보여 준다.
+     *
+     * @param array<string, mixed> $user
+     */
+    private function previewHourlyWage(array $user): int
+    {
+        $wage = $this->safeHourlyWage($user, null, date('Y-m-d'));
+
+        try {
+            return $wage > 0 ? $wage : $this->payrollService->policy()->minimumHourlyWage;
+        } catch (Throwable $e) {
+            error_log('[meter-preference] ' . $e->getMessage());
+
+            return 0;
+        }
+    }
+
     /**
      * @param array<string, mixed> $payload
      */
@@ -941,7 +984,8 @@ final class WebController
                 $this->workplaceNameMap($workplaces),
                 $clock === null ? 0 : $this->safeHourlyWage($user, $clock->workplaceId, substr($clock->startedAt, 0, 10)),
                 $clock === null ? $this->takeClockReceipt() : null,
-                $this->foodPriceService->activePrices()
+                $this->foodPriceService->activePrices(),
+                $clock === null ? null : $this->meterPreferenceService->forUser($user)
             );
         } catch (Throwable $e) {
             error_log('[work-clock] ' . $e->getMessage());

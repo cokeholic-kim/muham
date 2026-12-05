@@ -37,6 +37,12 @@ require_once __DIR__ . '/app/Dto/WageComparison.php';
 require_once __DIR__ . '/app/Repositories/WageBenchmarkRepository.php';
 require_once __DIR__ . '/app/Services/WageBenchmarkService.php';
 require_once __DIR__ . '/app/Views/WageComparisonView.php';
+require_once __DIR__ . '/app/Dto/MeterPreference.php';
+require_once __DIR__ . '/app/Dto/ClockMeterData.php';
+require_once __DIR__ . '/app/Repositories/MeterPreferenceRepository.php';
+require_once __DIR__ . '/app/Services/MeterPreferenceService.php';
+require_once __DIR__ . '/app/Views/ClockMeterAssets.php';
+require_once __DIR__ . '/app/Views/MeterSettingsView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -95,6 +101,10 @@ use App\Services\FoodPriceService;
 use App\Repositories\WageBenchmarkRepository;
 use App\Services\WageBenchmarkService;
 use App\Views\WageComparisonView;
+use App\Repositories\MeterPreferenceRepository;
+use App\Services\MeterPreferenceService;
+use App\Views\ClockMeterAssets;
+use App\Views\MeterSettingsView;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
@@ -382,7 +392,7 @@ $webController = new WebController(
     $payrollService,
     new PayrollView(),
     new WorkClockService(new WorkClockRepository(), $workEntryService, $workplaceService, $auditLogService, $requestContext),
-    new WorkClockView(),
+    new WorkClockView(new ClockMeterAssets()),
     new WorkCalendarView(),
     new WorkEntryExportView(),
     $workplaceService,
@@ -390,7 +400,9 @@ $webController = new WebController(
     buildHolidayService(),
     new FoodPriceService(new FoodPriceRepository()),
     new WageBenchmarkService(new WageBenchmarkRepository()),
-    new WageComparisonView()
+    new WageComparisonView(),
+    new MeterPreferenceService(new MeterPreferenceRepository(), $auditLogService, $requestContext),
+    new MeterSettingsView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -549,6 +561,14 @@ if ($path === '/work-clock/in' && $method === 'POST') {
 
 if ($path === '/work-clock/out' && $method === 'POST') {
     $webController->clockOut($_POST);
+}
+
+if ($path === '/meter-settings' && $routeMethod === 'GET') {
+    $webController->meterSettingsForm();
+}
+
+if ($path === '/meter-settings' && $method === 'POST') {
+    $webController->saveMeterSettings($_POST);
 }
 
 if ($path === '/work-clock/cancel' && $method === 'POST') {
