@@ -34,6 +34,23 @@ final class ClockMeterAssets
 .odo-strip{display:flex;flex-direction:column;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
 .odo-instant .odo-strip{transition:none}
 .odo-strip span{display:block;height:1.2em;line-height:1.2em;text-align:center}
+.clock-meter{position:relative}
+.clock-meter .meter-top{padding-right:2.5rem}
+.meter-fullscreen-btn{position:absolute;top:.6rem;right:.6rem;width:2.1rem;height:2.1rem;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--meter-sub);border-radius:.5rem;background:transparent;color:var(--meter-text);opacity:.8;z-index:2}
+.meter-fullscreen-btn:hover,.meter-fullscreen-btn:focus-visible{opacity:1;background:var(--meter-sub);color:var(--meter-bg)}
+.meter-fullscreen-btn .icon-exit{display:none}
+.clock-meter.is-fullscreen .meter-fullscreen-btn .icon-enter{display:none}
+.clock-meter.is-fullscreen .meter-fullscreen-btn .icon-exit{display:inline}
+.clock-meter.meter-fullscreen{position:fixed;inset:0;z-index:2000;margin:0!important;border-radius:0!important;overflow:auto}
+.clock-meter.is-fullscreen{display:flex;flex-direction:column;justify-content:center;gap:2vh;padding:4vh 5vw!important;border-width:0}
+.clock-meter.is-fullscreen .meter-top{justify-content:space-around!important;align-items:center!important;padding-right:0}
+.clock-meter.is-fullscreen .clock-meter-badge{font-size:clamp(.9rem,2vw,1.4rem)}
+.clock-meter.is-fullscreen .clock-meter-label,.clock-meter.is-fullscreen .clock-meter-sub{font-size:clamp(.85rem,1.8vw,1.25rem)}
+.clock-meter.is-fullscreen .clock-meter-time{font-size:clamp(2.5rem,9vw,7rem)}
+.clock-meter.is-fullscreen .clock-meter-amount{font-size:clamp(3rem,11vw,9rem)}
+.clock-meter.is-fullscreen .clock-meter-food{font-size:clamp(1rem,2.6vw,2rem)}
+.clock-meter.is-fullscreen .meter-horse-track,.clock-meter.is-fullscreen .meter-horse-track canvas{height:clamp(72px,22vh,220px)}
+.clock-meter-amount,.clock-meter-time{transition:font-size .2s}
 .clock-receipt{animation:receiptIn .5s ease-out}
 @keyframes clockPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 .5rem rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 @keyframes foodUp{0%{transform:scale(1.25)}100%{transform:none}}
@@ -140,32 +157,36 @@ HTML;
         ['....##......###.........', '.....##....##...........', '......#...#.............', '......#...#.............'],
         ['...###.......##.........', '..#...#.......##........', '.#.....#.......##.......', '#.......#.......#.......']
     ];
-    var SCALE = 3, FRAME_MS = 110, DASH = 18, GROUND_SPEED = 7;
+    // 말 높이(16칸)+땅 여백 2칸 기준으로 캔버스 높이에 맞춰 픽셀 크기를 정한다(전체화면에서 커짐)
+    var ROWS = 18, MIN_SCALE = 3, WIDTH_RATIO = 0.85, FRAME_MS = 110, GROUND_SPEED_RATIO = 7 / 3;
     var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var frame = 0, ground = 0, last = 0;
+    var frame = 0, ground = 0, last = 0, scale = MIN_SCALE;
     function palette() {
         var style = getComputedStyle(meter);
         return { '#': style.getPropertyValue('--horse-body'), 'm': style.getPropertyValue('--horse-mane'), 'o': style.getPropertyValue('--meter-bg'), ground: style.getPropertyValue('--meter-ground') };
     }
     function fit() {
-        var width = Math.max(120, Math.round(canvas.clientWidth));
-        if (canvas.width !== width) { canvas.width = width; canvas.height = 56; }
+        var width = Math.max(120, Math.round(canvas.clientWidth)), height = Math.max(56, Math.round(canvas.clientHeight));
+        if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+        // 세로 높이에 맞추되 좁은 화면에서는 말이 가로로 잘리지 않게 줄인다
+        scale = Math.max(MIN_SCALE, Math.min(Math.floor(height / ROWS), Math.floor(width * WIDTH_RATIO / BODY[0].length)));
     }
     function drawHorse(colors, f) {
-        var rows = BODY.concat(LEGS[f]), left = Math.round(canvas.width * 0.3), top = (f === 2 ? 1 : 4);
+        var rows = BODY.concat(LEGS[f]), left = Math.round(Math.min(canvas.width * 0.3, (canvas.width - BODY[0].length * scale) / 2));
+        var top = canvas.height - (rows.length + 1) * scale - (f === 2 ? scale : 0);
         rows.forEach(function (row, y) {
             for (var x = 0; x < row.length; x++) {
                 var color = colors[row[x]];
-                if (color) { ctx.fillStyle = color; ctx.fillRect(left + x * SCALE, top + y * SCALE, SCALE, SCALE); }
+                if (color) { ctx.fillStyle = color; ctx.fillRect(left + x * scale, top + y * scale, scale, scale); }
             }
         });
     }
     function draw() {
         fit();
-        var colors = palette();
+        var colors = palette(), dash = scale * 6;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = colors.ground;
-        for (var x = -ground; x < canvas.width; x += DASH) { ctx.fillRect(x, 52, DASH / 2, 3); }
+        for (var x = -(ground % dash); x < canvas.width; x += dash) { ctx.fillRect(x, canvas.height - scale, dash / 2, scale); }
         drawHorse(colors, frame);
     }
     function loop(ts) {
@@ -173,7 +194,7 @@ HTML;
         if (!canvas.closest('[hidden]') && ts - last >= FRAME_MS) {
             last = ts;
             frame = (frame + 1) % LEGS.length;
-            ground = (ground + GROUND_SPEED) % DASH;
+            ground = (ground + scale * GROUND_SPEED_RATIO) % (scale * 6);
             draw();
         }
         requestAnimationFrame(loop);
@@ -182,6 +203,71 @@ HTML;
     if (!reduced) { requestAnimationFrame(loop); }
     window.addEventListener('resize', draw);
     meter.addEventListener('meter-theme-change', draw);
+})();
+</script>
+HTML;
+    }
+
+    /**
+     * 미터기 오른쪽 위 전체화면 버튼(펼치기/접기 아이콘).
+     */
+    public function fullscreenButton(): string
+    {
+        return '<button type="button" class="meter-fullscreen-btn" aria-label="전체화면으로 보기" title="전체화면으로 보기" aria-pressed="false">'
+            . '<svg class="icon-enter" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'
+            . '<svg class="icon-exit" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'
+            . '</button>';
+    }
+
+    /**
+     * 브라우저 전체화면 API를 쓰고, 지원하지 않으면(아이폰 Safari 등) 화면을 덮는 방식으로 대신한다.
+     * 지원하는 기기에서는 전체화면 동안 화면이 꺼지지 않게 한다.
+     */
+    public function fullscreenScript(): string
+    {
+        return <<<'HTML'
+<script>
+(function () {
+    var meter = document.getElementById('clockMeter');
+    var button = meter ? meter.querySelector('.meter-fullscreen-btn') : null;
+    if (!button) { return; }
+    var wakeLock = null, FALLBACK_DELAY_MS = 700;
+    function nativeFull() { return document.fullscreenElement === meter || document.webkitFullscreenElement === meter; }
+    function isFull() { return nativeFull() || meter.classList.contains('meter-fullscreen'); }
+    function keepAwake(on) {
+        if (on && !wakeLock && navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (lock) { wakeLock = lock; lock.addEventListener('release', function () { wakeLock = null; }); }).catch(function () {}); }
+        if (!on && wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+    }
+    function sync() {
+        if (nativeFull()) { meter.classList.remove('meter-fullscreen'); }
+        var full = isFull(), label = full ? '전체화면 끝내기' : '전체화면으로 보기';
+        meter.classList.toggle('is-fullscreen', full);
+        document.body.style.overflow = meter.classList.contains('meter-fullscreen') ? 'hidden' : '';
+        button.setAttribute('aria-pressed', full ? 'true' : 'false');
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        keepAwake(full);
+        // 크기가 바뀐 뒤 말 캔버스를 다시 그린다
+        requestAnimationFrame(function () { meter.dispatchEvent(new Event('meter-theme-change')); });
+    }
+    function useOverlay() { meter.classList.add('meter-fullscreen'); sync(); }
+    function enter() {
+        var request = meter.requestFullscreen || meter.webkitRequestFullscreen;
+        if (!request) { useOverlay(); return; }
+        var result = request.call(meter);
+        if (result && result.catch) { result.catch(useOverlay); }
+        // 앱 내장 웹뷰처럼 요청이 응답 없이 멈추면 화면 채움 방식으로 대신한다
+        setTimeout(function () { if (!isFull()) { useOverlay(); } }, FALLBACK_DELAY_MS);
+    }
+    function exit() {
+        if (meter.classList.contains('meter-fullscreen')) { meter.classList.remove('meter-fullscreen'); sync(); return; }
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    }
+    button.addEventListener('click', function () { if (isFull()) { exit(); } else { enter(); } });
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && meter.classList.contains('meter-fullscreen')) { exit(); } });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && isFull()) { keepAwake(true); } });
 })();
 </script>
 HTML;

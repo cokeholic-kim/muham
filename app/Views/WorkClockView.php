@@ -75,7 +75,7 @@ final class WorkClockView
 
     private function meter(ClockMeterData $data, string $actions): string
     {
-        return $this->assets->styles() . $this->runningPanel($data, $actions) . $this->assets->meterScript() . $this->assets->horseScript();
+        return $this->assets->styles() . $this->runningPanel($data, $actions) . $this->assets->meterScript() . $this->assets->horseScript() . $this->assets->fullscreenScript();
     }
 
     private function idlePanel(string $csrfInput, string $workplaceField): string
@@ -96,7 +96,8 @@ final class WorkClockView
     {
         return sprintf(
             '<section id="clockMeter" class="clock-meter meter-theme-%s rounded-3 p-3 mb-3" aria-label="출퇴근" data-started="%d" data-server-now="%d" data-wage="%d" data-step="%d" data-foods="%s">
-                <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-2">%s%s</div>
+                %s
+                <div class="meter-top d-flex justify-content-between align-items-start gap-3 flex-wrap mb-2">%s%s</div>
                 %s
                 %s
             </section>',
@@ -106,6 +107,7 @@ final class WorkClockView
             $data->hourlyWage,
             self::AMOUNT_STEP,
             $this->h($this->foodsJson($data->foodPrices)),
+            $this->assets->fullscreenButton(),
             $this->elapsedBlock($data),
             $this->amountBlock($data),
             $this->horseBlock($data->preference),
