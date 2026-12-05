@@ -22,7 +22,7 @@ final class HolidayApiClient
     public function fetchYear(HolidaySettings $settings, string $serviceKey, int $year): array
     {
         $query = http_build_query([
-            'serviceKey' => $serviceKey,
+            'serviceKey' => $this->decodedKey($serviceKey),
             'solYear' => (string)$year,
             'numOfRows' => self::ROWS_PER_YEAR,
             '_type' => 'json',
@@ -46,10 +46,29 @@ final class HolidayApiClient
         curl_close($curl);
 
         if ($body === false || $status !== 200) {
-            throw new RuntimeException(sprintf('공휴일 API 호출 실패(HTTP %d) %s', $status, $error));
+            throw new RuntimeException(sprintf('공휴일 API 호출 실패(HTTP %d) %s %s', $status, $error, $this->snippet((string)$body)));
         }
 
         return (string)$body;
+    }
+
+    /**
+     * 포털의 Encoding 키(%2B 등 포함)를 넣어도 동작하도록 Decoding 형태로 맞춘다.
+     * Decoding 키에는 '%'가 없어 그대로 쓰인다. 쿼리 생성 시 한 번만 인코딩된다.
+     */
+    private function decodedKey(string $serviceKey): string
+    {
+        $key = trim($serviceKey);
+
+        return str_contains($key, '%') ? rawurldecode($key) : $key;
+    }
+
+    /**
+     * 실패 원인 파악용 응답 앞부분(포털 오류 메시지). 인증키는 응답에 포함되지 않는다.
+     */
+    private function snippet(string $body): string
+    {
+        return trim(mb_substr(preg_replace('/\s+/', ' ', strip_tags($body)) ?? '', 0, self::SNIPPET_LENGTH));
     }
 
     private function configure(\CurlHandle $curl, int $timeoutSeconds): void
@@ -72,7 +91,7 @@ final class HolidayApiClient
         $resultCode = is_array($json) ? (string)($json['response']['header']['resultCode'] ?? '') : '';
 
         if ($resultCode !== self::SUCCESS_CODE) {
-            throw new RuntimeException('공휴일 API 응답 오류: ' . mb_substr(strip_tags($body), 0, self::SNIPPET_LENGTH));
+            throw new RuntimeException('공휴일 API 응답 오류: ' . $this->snippet($body));
         }
 
         return $this->holidayItems($json['response']['body']['items']['item'] ?? []);
