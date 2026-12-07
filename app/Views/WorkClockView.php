@@ -50,7 +50,7 @@ final class WorkClockView
         $data = new ClockMeterData(
             strtotime($clock->startedAt) ?: time(),
             time(),
-            count($workplaceNames) > 1 ? ($workplaceNames[(int)$clock->workplaceId] ?? '') : '',
+            $this->workplaceLabel($clock, $workplaceNames),
             $hourlyWage,
             $foodPrices,
             $preference ?? MeterPreference::defaults(),
@@ -58,6 +58,21 @@ final class WorkClockView
         );
 
         return $this->meter($data, $this->meterActions($csrfInput));
+    }
+
+    /**
+     * 근무지가 1곳이어도 이름을 보여 주고, 근무지 없이 시작한 기록은 유일한 근무지 이름으로 대신한다.
+     *
+     * @param array<int, string> $workplaceNames
+     */
+    private function workplaceLabel(WorkClock $clock, array $workplaceNames): string
+    {
+        $name = $workplaceNames[(int)$clock->workplaceId] ?? null;
+        if ($name === null && count($workplaceNames) === 1) {
+            $name = reset($workplaceNames);
+        }
+
+        return (string)$name;
     }
 
     /**
