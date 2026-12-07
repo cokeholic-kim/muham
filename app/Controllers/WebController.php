@@ -3791,6 +3791,7 @@ HTML;
         echo '<link rel="icon" type="image/png" sizes="192x192" href="/pwa-icons/icon-192.png">';
         echo '<link rel="apple-touch-icon" href="/pwa-icons/icon-192.png">';
         echo '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#05285f">';
+        echo '<meta name="application-name" content="머함"><meta name="apple-mobile-web-app-title" content="머함">';
         echo $this->structuredData($fullTitle, $description, $canonical);
         echo $this->googleAnalyticsSnippet($title);
         echo '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">';
@@ -3800,7 +3801,7 @@ HTML;
         echo $this->footerHtml();
         echo $mobileActionBar;
         echo '<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>';
-        echo '<script>if ("serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js?v=2"); }); }</script>';
+        echo '<script>if ("serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js?v=3"); }); }</script>';
         echo '</body></html>';
         exit;
     }
