@@ -47,6 +47,10 @@ require_once __DIR__ . '/app/Dto/WeeklyHolidayPayInput.php';
 require_once __DIR__ . '/app/Dto/WeeklyHolidayPayResult.php';
 require_once __DIR__ . '/app/Services/WeeklyHolidayPayCalculator.php';
 require_once __DIR__ . '/app/Views/WeeklyHolidayPayView.php';
+require_once __DIR__ . '/app/Dto/MonthlyPayInput.php';
+require_once __DIR__ . '/app/Dto/MonthlyPayResult.php';
+require_once __DIR__ . '/app/Services/MonthlyPayCalculator.php';
+require_once __DIR__ . '/app/Views/MonthlyPayView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -110,6 +114,8 @@ use App\Services\MeterPreferenceService;
 use App\Views\ClockMeterAssets;
 use App\Views\MeterSettingsView;
 use App\Views\WeeklyHolidayPayView;
+use App\Views\MonthlyPayView;
+use App\Services\MonthlyPayCalculator;
 use App\Services\WeeklyHolidayPayCalculator;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
@@ -384,6 +390,7 @@ $webhookService = new WebhookService(
     $requestContext,
     $payrollService
 );
+$weeklyHolidayPayCalculator = new WeeklyHolidayPayCalculator(new PayrollPolicyRepository());
 $webController = new WebController(
     new AuthController($authService, $authMiddleware, $auditLogService, $loginAttemptService, $rememberMeService, $requestContext),
     $authMiddleware,
@@ -409,8 +416,10 @@ $webController = new WebController(
     new WageComparisonView(),
     new MeterPreferenceService(new MeterPreferenceRepository(), $auditLogService, $requestContext),
     new MeterSettingsView(),
-    new WeeklyHolidayPayCalculator(new PayrollPolicyRepository()),
-    new WeeklyHolidayPayView()
+    $weeklyHolidayPayCalculator,
+    new WeeklyHolidayPayView(),
+    new MonthlyPayCalculator($weeklyHolidayPayCalculator),
+    new MonthlyPayView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -433,6 +442,10 @@ if ($path === '/faq' && $routeMethod === 'GET') {
 
 if ($path === WeeklyHolidayPayView::PATH && $routeMethod === 'GET') {
     $webController->weeklyHolidayPayCalculator($_GET);
+}
+
+if ($path === MonthlyPayView::PATH && $routeMethod === 'GET') {
+    $webController->monthlyPayCalculator($_GET);
 }
 
 if ($path === '/privacy' && $routeMethod === 'GET') {

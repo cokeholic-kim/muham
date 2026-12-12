@@ -16,6 +16,9 @@ use App\Services\FoodPriceService;
 use App\Services\MeterPreferenceService;
 use App\Views\MeterSettingsView;
 use App\Views\WeeklyHolidayPayView;
+use App\Views\MonthlyPayView;
+use App\Services\MonthlyPayCalculator;
+use App\Dto\MonthlyPayInput;
 use App\Services\WeeklyHolidayPayCalculator;
 use App\Dto\WeeklyHolidayPayInput;
 use App\Services\WageBenchmarkService;
@@ -71,7 +74,9 @@ final class WebController
         private readonly MeterPreferenceService $meterPreferenceService,
         private readonly MeterSettingsView $meterSettingsView,
         private readonly WeeklyHolidayPayCalculator $weeklyHolidayPayCalculator,
-        private readonly WeeklyHolidayPayView $weeklyHolidayPayView
+        private readonly WeeklyHolidayPayView $weeklyHolidayPayView,
+        private readonly MonthlyPayCalculator $monthlyPayCalculator,
+        private readonly MonthlyPayView $monthlyPayView
     ) {
     }
 
@@ -185,6 +190,55 @@ final class WebController
         }
     }
 
+    /**
+     * 공개 알바 월급 계산기. 쿼리(wage, hours, days, deduction)가 없으면 최저시급·하루 5시간·주 5일로 보여 준다.
+     *
+     * @param array<string, mixed> $query
+     */
+    public function monthlyPayCalculator(array $query): never
+    {
+        $body = $this->monthlyPayBody($query);
+
+        $this->render('알바 월급 계산기', $body, [
+            'fullTitle' => '알바 월급 계산기 ' . date('Y') . ' - 주휴수당·3.3%·4대보험 실수령액 | 머함',
+            'description' => '시급, 하루 근무시간, 주 근무일수만 넣으면 주휴수당을 포함한 알바 월급과 3.3% 또는 4대보험을 뗀 실수령액을 바로 계산합니다.',
+            'keywords' => '알바 월급 계산기, 알바 월급 계산, 시급 월급 계산기, 알바 실수령액, 3.3% 계산기, 4대보험 계산, 파트타임 월급',
+            'robots' => 'index,follow',
+            'canonical' => MonthlyPayView::PATH,
+            'structuredData' => $this->monthlyPayStructuredData(),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private function monthlyPayBody(array $query): string
+    {
+        try {
+            $input = MonthlyPayInput::fromQuery($query, $this->monthlyPayCalculator->defaults());
+
+            return $this->monthlyPayView->page(
+                $this->monthlyPayCalculator->calculate($input),
+                $this->monthlyPayCalculator->policy(),
+                $this->monthlyPayCalculator->examples(),
+                WeeklyHolidayPayCalculator::WEEKS_PER_MONTH
+            );
+        } catch (Throwable $e) {
+            error_log('[monthly-pay] ' . $e->getMessage());
+
+            return '<div class="alert alert-warning">계산 기준을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>';
+        }
+    }
+
+    private function monthlyPayStructuredData(): string
+    {
+        try {
+            return $this->monthlyPayView->structuredData($this->monthlyPayCalculator->policy());
+        } catch (Throwable) {
+            return '';
+        }
+    }
+
     public function privacy(): never
     {
         $this->render(
@@ -243,6 +297,7 @@ final class WebController
         '/guide' => '2026-12-12',
         '/faq' => '2026-12-12',
         WeeklyHolidayPayView::PATH => '2026-12-12',
+        MonthlyPayView::PATH => '2026-12-12',
         '/privacy' => '2026-05-25',
         '/terms' => '2026-05-25',
     ];
@@ -1561,6 +1616,7 @@ final class WebController
                             <a class="btn btn-primary btn-lg" href="%s">%s</a>
                             <a class="btn btn-outline-secondary btn-lg" href="/guide">사용 방법</a>
                             <a class="btn btn-outline-secondary btn-lg" href="%s">주휴수당 계산기</a>
+                            <a class="btn btn-outline-secondary btn-lg" href="%s">월급 계산기</a>
                         </div>
                     </div>
                     <div class="col-12 col-lg-5">
@@ -1594,6 +1650,7 @@ final class WebController
             $this->h($primaryHref),
             $this->h($primaryLabel),
             WeeklyHolidayPayView::PATH,
+            MonthlyPayView::PATH,
             $this->featureCards([
                 ['빠른 입력', '날짜, 시작/종료 시간, 휴게 시간을 간단히 입력합니다.', $this->featureEntryPath('/work-entries/create')],
                 ['월별 정리', '기간별 근무일, 실근무 시간, 휴게 시간을 자동 합산합니다.', $this->featureEntryPath('/work-entries/search')],
@@ -3838,7 +3895,7 @@ HTML;
         $internalLinks = $isLoggedIn
             ? '<a class="btn btn-sm btn-outline-secondary" href="/support">문의' . $supportBadge . '</a><a class="btn btn-sm btn-outline-secondary" href="/health">상태</a><a class="btn btn-sm btn-outline-secondary" href="/index.html">AI 파서</a>'
             : '';
-        $publicLinks = '<a class="btn btn-sm btn-outline-secondary" href="/features">기능</a><a class="btn btn-sm btn-outline-secondary" href="/guide">가이드</a><a class="btn btn-sm btn-outline-secondary" href="/faq">FAQ</a><a class="btn btn-sm btn-outline-secondary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>';
+        $publicLinks = '<a class="btn btn-sm btn-outline-secondary" href="/features">기능</a><a class="btn btn-sm btn-outline-secondary" href="/guide">가이드</a><a class="btn btn-sm btn-outline-secondary" href="/faq">FAQ</a><a class="btn btn-sm btn-outline-secondary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a><a class="btn btn-sm btn-outline-secondary" href="' . MonthlyPayView::PATH . '">월급 계산기</a>';
         $mobileActionBar = $isLoggedIn && $this->showMobileActionBar($this->currentPath())
             ? $this->mobileActionBar()
             : '';
@@ -3971,6 +4028,7 @@ HTML;
                     <a class="link-secondary text-decoration-none" href="/guide">가이드</a>
                     <a class="link-secondary text-decoration-none" href="/faq">FAQ</a>
                     <a class="link-secondary text-decoration-none" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>
+                    <a class="link-secondary text-decoration-none" href="' . MonthlyPayView::PATH . '">알바 월급 계산기</a>
                     <a class="link-secondary text-decoration-none" href="/support">문의하기</a>
                     <a class="link-secondary text-decoration-none" href="/privacy">개인정보처리방침</a>
                     <a class="link-secondary text-decoration-none" href="/terms">이용약관</a>
