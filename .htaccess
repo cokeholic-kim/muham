@@ -3,6 +3,13 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # 운영 도메인의 http 조회는 https 주소로 영구 이동(로컬 개발 주소와 POST 요청은 제외)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
     RewriteRule (^|/)\. - [F,L]
     RewriteRule ^(app|migrations|logs|docs|docker|public)(/|$) - [F,L]
     RewriteRule ^(AGENTS\.md|README\.md|Dockerfile|docker-compose\.ya?ml|composer\.(json|lock)|package(-lock)?\.json)$ - [F,L,NC]

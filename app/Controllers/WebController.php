@@ -77,8 +77,8 @@ final class WebController
             $this->landingPage(),
             [
                 'fullTitle' => '머함 - 알바 근무시간 관리',
-                'description' => '머함은 알바·파트타임 근무시간을 기록하고 월별 내역을 정리하는 웹앱입니다.',
-                'keywords' => '머함, 뭐함, 알바 근무시간, 파트타임 근무시간, 근무시간 관리, 근무 기록, 알바 시간표',
+                'description' => '머함은 알바·파트타임 근무시간을 기록하고 주휴수당까지 반영한 예상 급여와 월별 내역을 정리하는 웹앱입니다.',
+                'keywords' => '머함, 뭐함, 알바 근무시간, 파트타임 근무시간, 근무시간 관리, 알바 급여 계산, 주휴수당 계산',
                 'robots' => 'index,follow',
                 'canonical' => '/',
             ]
@@ -92,8 +92,8 @@ final class WebController
             $this->featuresPage(),
             [
                 'fullTitle' => '머함 기능 - 근무시간 입력과 월별 정리',
-                'description' => '머함은 근무시간 입력, 월별 조회, 일괄 입력, 정기 발송으로 파트타임 근무 내역 관리를 돕습니다.',
-                'keywords' => '머함 기능, 뭐함 기능, 알바 근무시간 관리, 근무시간 입력, 월별 근무 조회',
+                'description' => '머함은 근무시간 입력, 월별 조회, 주휴수당과 공휴일 가산을 반영한 예상 급여 계산, 출근 미터기로 파트타임 근무 내역 관리를 돕습니다.',
+                'keywords' => '머함 기능, 뭐함 기능, 알바 근무시간 관리, 알바 급여 계산, 주휴수당 계산, 공휴일 근무, 최저임금 비교',
                 'robots' => 'index,follow',
                 'canonical' => '/features',
             ]
@@ -178,18 +178,25 @@ final class WebController
         exit;
     }
 
+    /** 공개 페이지별 실제 내용 변경일(검색엔진 사이트맵 lastmod) */
+    private const PUBLIC_PAGE_LASTMOD = [
+        '/' => '2026-12-12',
+        '/features' => '2026-12-12',
+        '/guide' => '2026-12-12',
+        '/faq' => '2026-12-12',
+        '/privacy' => '2026-05-25',
+        '/terms' => '2026-05-25',
+    ];
+
     public function sitemapXml(): never
     {
-        $urls = ['/', '/features', '/guide', '/faq', '/privacy', '/terms'];
-        $lastmod = date('Y-m-d');
-
         http_response_code(200);
         $this->securityHeaders();
         header('Content-Type: application/xml; charset=utf-8');
         echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
 
-        foreach ($urls as $url) {
+        foreach (self::PUBLIC_PAGE_LASTMOD as $url => $lastmod) {
             echo "  <url>\n";
             echo '    <loc>' . $this->h($this->absoluteUrl($url)) . "</loc>\n";
             echo '    <lastmod>' . $lastmod . "</lastmod>\n";
@@ -1490,7 +1497,7 @@ final class WebController
                     <div class="col-12 col-lg-7">
                         <span class="badge text-bg-primary mb-3">머함 · 파트타임 근무시간 관리</span>
                         <h1 class="display-5 fw-semibold mb-3">머함에서 알바 근무시간을 기록하고 정리해서 바로 전달하세요</h1>
-                        <p class="lead text-secondary mb-4">머함은 출근과 퇴근 시간, 휴게 시간, 월별 합계를 한 곳에서 관리하는 웹앱입니다. 뭐함처럼 쉽게 근무 내역을 입력하고 필요한 기간만 빠르게 확인할 수 있습니다.</p>
+                        <p class="lead text-secondary mb-4">머함은 출근과 퇴근 시간, 휴게 시간, 월별 합계를 한 곳에서 관리하고 주휴수당과 공휴일 가산까지 반영한 예상 급여를 계산하는 웹앱입니다. 뭐함처럼 쉽게 근무 내역을 입력하고 필요한 기간만 빠르게 확인할 수 있습니다.</p>
                         <div class="d-flex flex-wrap gap-2">
                             <a class="btn btn-primary btn-lg" href="%s">%s</a>
                             <a class="btn btn-outline-secondary btn-lg" href="/guide">사용 방법</a>
@@ -1531,6 +1538,10 @@ final class WebController
                 ['월별 정리', '기간별 근무일, 실근무 시간, 휴게 시간을 자동 합산합니다.', $this->featureEntryPath('/work-entries/search')],
                 ['일괄 변환', '여러 줄의 근무 메모를 한 번에 근무 기록으로 변환합니다.', $this->featureEntryPath('/work-entries/import')],
                 ['정기 발송', '필요한 근무 요약을 텔레그램이나 디스코드로 전달합니다.', $this->featureEntryPath('/notification-settings')],
+                ['출근 미터기', '출근 버튼을 누르면 택시 미터기처럼 지금까지 번 돈이 실시간으로 올라갑니다.', $this->featureEntryPath('/work-entries')],
+                ['예상 급여 계산', '시급을 입력하면 주휴수당과 연장·야간·휴일 가산을 반영한 월 예상 급여를 보여 줍니다.', $this->featureEntryPath('/payroll-settings')],
+                ['공휴일 자동 반영', '공공데이터 특일 정보로 공휴일을 달력에 표시하고 휴일근로 가산에 반영합니다.', $this->featureEntryPath('/work-entries/calendar')],
+                ['최저임금 비교', '내 시급을 올해 최저임금, 전국 평균 시급과 나란히 비교해 볼 수 있습니다.', $this->featureEntryPath('/payroll-settings')],
             ])
         );
     }
@@ -1547,6 +1558,9 @@ final class WebController
                     <div class="col-12 col-md-4"><h2 class="h5">알바 근무시간 계산</h2><p class="text-secondary mb-0">출근, 퇴근, 휴게 시간을 입력하면 월별 실근무 시간을 확인할 수 있습니다.</p></div>
                     <div class="col-12 col-md-4"><h2 class="h5">파트타임 근무 기록</h2><p class="text-secondary mb-0">매장, 업무, 메모를 함께 남겨 나중에 급여 확인이나 근무 내역 전달에 활용할 수 있습니다.</p></div>
                     <div class="col-12 col-md-4"><h2 class="h5">월별 근무시간 정리</h2><p class="text-secondary mb-0">이번 달과 지난달 기록을 빠르게 비교하고 필요한 기간만 선택해 조회합니다.</p></div>
+                    <div class="col-12 col-md-4"><h2 class="h5">알바 급여·주휴수당 계산</h2><p class="text-secondary mb-0">시급과 근무 기록으로 주휴수당을 포함한 월 예상 급여를 계산하고, 5인 이상 사업장이면 연장·야간·휴일 가산도 반영합니다.</p></div>
+                    <div class="col-12 col-md-4"><h2 class="h5">공휴일 근무 확인</h2><p class="text-secondary mb-0">공공데이터 특일 정보로 공휴일을 달력에 표시하고, 공휴일에 일한 날을 따로 모아 보여 줍니다.</p></div>
+                    <div class="col-12 col-md-4"><h2 class="h5">최저임금 비교</h2><p class="text-secondary mb-0">내 시급이 올해 최저임금과 전국 평균 시급에 비해 어느 정도인지 한눈에 확인합니다.</p></div>
                 </div>
             </section>
             <section class="row g-3">%s</section>',
@@ -1557,6 +1571,10 @@ final class WebController
                 ['알림 발송', '저장한 근무 요약을 수동 또는 정기 발송 흐름으로 전달할 수 있습니다.'],
                 ['변경 이력', '근무 기록 수정과 삭제는 버전 및 감사 로그를 남기는 방향으로 관리합니다.'],
                 ['PWA 지원', '모바일에서 설치해 앱처럼 사용할 수 있도록 manifest와 service worker를 제공합니다.'],
+                ['출근 미터기', '출근 중에는 지금까지 번 돈과 경과 시간이 달리는 픽셀 말과 함께 실시간으로 올라가고, 전체화면으로 크게 볼 수 있습니다.'],
+                ['미터기 꾸미기', '테마 4종과 보일 요소를 골라 나만의 출근 미터기를 만들 수 있습니다.'],
+                ['외식 메뉴 환산', '번 돈을 김밥, 자장면, 삼계탕 같은 외식 메뉴 개수로 바꿔 보여 줍니다.'],
+                ['근무확인서', '기간별 근무 내역을 인쇄용 근무확인서나 CSV 파일로 내려받을 수 있습니다.'],
             ])
         );
     }
@@ -1575,7 +1593,8 @@ final class WebController
                 <ol class="mb-0">
                     <li class="mb-3"><strong>계정을 만듭니다.</strong><div class="text-secondary">개인 근무 기록은 로그인한 사용자 기준으로 분리됩니다.</div></li>
                     <li class="mb-3"><strong>근무시간을 입력합니다.</strong><div class="text-secondary">근무일, 시작/종료 시간, 휴게 시간, 메모를 저장합니다.</div></li>
-                    <li class="mb-3"><strong>기간별로 조회합니다.</strong><div class="text-secondary">이번 달 또는 원하는 기간의 실근무 시간을 확인합니다.</div></li>
+                    <li class="mb-3"><strong>기간별로 조회합니다.</strong><div class="text-secondary">이번 달 또는 원하는 기간의 실근무 시간을 확인합니다. 공휴일은 달력에 따로 표시됩니다.</div></li>
+                    <li class="mb-3"><strong>시급을 입력해 예상 급여를 봅니다.</strong><div class="text-secondary">급여 설정에 시급을 넣으면 주휴수당과 가산수당을 반영한 예상 급여, 최저임금 비교를 함께 보여 줍니다.</div></li>
                     <li><strong>필요한 방식으로 전달합니다.</strong><div class="text-secondary">정기 발송 설정을 사용하면 저장된 근무 요약을 메시지로 보낼 수 있습니다.</div></li>
                 </ol>
             </section>';
@@ -1593,6 +1612,9 @@ final class WebController
                 ' . $this->faqItem('faqTwo', 'AI 기능은 누구나 사용할 수 있나요?', '기본값은 사용 불가입니다. 관리자가 사용자별로 AI 사용 여부와 일일 한도를 설정한 경우에만 사용할 수 있습니다.', false) . '
                 ' . $this->faqItem('faqThree', '브라우저에 API Key를 입력해야 하나요?', '아니요. 운영 기능은 서버에 설정된 API Key를 사용하고, 사용자별 권한과 횟수 제한을 적용합니다.', false) . '
                 ' . $this->faqItem('faqFour', '근무 기록은 공개되나요?', '아니요. 근무 기록과 알림 설정은 로그인 후 본인 계정 기준으로 접근합니다.', false) . '
+                ' . $this->faqItem('faqFive', '주휴수당도 계산되나요?', '네. 급여 설정에 시급을 입력하면 한 주에 15시간 이상 일한 주의 주휴수당을 포함해 예상 급여를 계산합니다. 실제 지급액은 근로계약과 사업장 사정에 따라 다를 수 있습니다.', false) . '
+                ' . $this->faqItem('faqSix', '공휴일에 일하면 가산수당이 붙나요?', '5인 이상 사업장으로 설정하면 일요일과 관공서 공휴일 근무를 휴일근로로 보고 가산을 반영합니다. 공휴일은 공공데이터 특일 정보로 자동 반영됩니다.', false) . '
+                ' . $this->faqItem('faqSeven', '출근 미터기는 무엇인가요?', '출근 버튼을 누르면 택시 미터기처럼 지금까지 번 돈이 실시간으로 올라가는 화면입니다. 테마와 보일 요소를 꾸밀 수 있고 전체화면으로도 볼 수 있습니다.', false) . '
             </section>';
     }
 
