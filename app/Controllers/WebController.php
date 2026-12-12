@@ -150,7 +150,7 @@ final class WebController
         $body = $this->weeklyHolidayPayBody($query);
 
         $this->render('주휴수당 계산기', $body, [
-            'fullTitle' => '주휴수당 계산기 ' . date('Y') . ' - 알바 주휴수당 계산 방법 | 머함',
+            'fullTitle' => '주휴수당 계산기 ' . $this->calculatorYear() . ' - 알바 주휴수당 계산 방법 | 머함',
             'description' => '시급과 한 주 근무시간만 넣으면 알바·파트타임 주휴수당과 한 달 예상 금액, 주휴수당 포함 시급을 바로 계산합니다. 주 15시간 조건과 계산 공식도 안내합니다.',
             'keywords' => '주휴수당 계산기, 주휴수당 계산, 알바 주휴수당, 주휴수당 조건, 주 15시간 주휴수당, 주휴수당 포함 시급, 최저시급 주휴수당',
             'robots' => 'index,follow',
@@ -181,6 +181,18 @@ final class WebController
         }
     }
 
+    /**
+     * 계산기 제목에 붙일 연도: 실제 적용 중인 최저시급의 연도(조회 실패 시 올해).
+     */
+    private function calculatorYear(): int
+    {
+        try {
+            return $this->weeklyHolidayPayCalculator->policy()->minimumWageYear;
+        } catch (Throwable) {
+            return (int)date('Y');
+        }
+    }
+
     private function weeklyHolidayPayStructuredData(): string
     {
         try {
@@ -200,7 +212,7 @@ final class WebController
         $body = $this->monthlyPayBody($query);
 
         $this->render('알바 월급 계산기', $body, [
-            'fullTitle' => '알바 월급 계산기 ' . date('Y') . ' - 주휴수당·3.3%·4대보험 실수령액 | 머함',
+            'fullTitle' => '알바 월급 계산기 ' . $this->calculatorYear() . ' - 주휴수당·3.3%·4대보험 실수령액 | 머함',
             'description' => '시급, 하루 근무시간, 주 근무일수만 넣으면 주휴수당을 포함한 알바 월급과 3.3% 또는 4대보험을 뗀 실수령액을 바로 계산합니다.',
             'keywords' => '알바 월급 계산기, 알바 월급 계산, 시급 월급 계산기, 알바 실수령액, 3.3% 계산기, 4대보험 계산, 파트타임 월급',
             'robots' => 'index,follow',
@@ -237,6 +249,29 @@ final class WebController
         } catch (Throwable) {
             return '';
         }
+    }
+
+    /**
+     * 없는 주소: 검색엔진에는 404를 알리고, 방문자에게는 자주 찾는 페이지로 가는 길을 보여 준다.
+     */
+    public function notFound(): never
+    {
+        $links = [
+            ['/', '홈'],
+            [WeeklyHolidayPayView::PATH, '주휴수당 계산기'],
+            [MonthlyPayView::PATH, '알바 월급 계산기'],
+            ['/guide', '사용 가이드'],
+            ['/faq', '자주 묻는 질문'],
+        ];
+        $buttons = implode('', array_map(
+            fn (array $link): string => sprintf('<a class="btn btn-outline-primary" href="%s">%s</a>', $this->h($link[0]), $this->h($link[1])),
+            $links
+        ));
+
+        $this->render('페이지를 찾을 수 없음', sprintf(
+            '<section class="py-5 text-center"><h1 class="h3 mb-2">페이지를 찾을 수 없어요</h1><p class="text-secondary mb-4">주소가 바뀌었거나 없는 페이지입니다. 아래에서 원하는 곳으로 이동해 주세요.</p><div class="d-flex flex-wrap justify-content-center gap-2">%s</div></section>',
+            $buttons
+        ), ['status' => 404, 'robots' => 'noindex,follow', 'fullTitle' => '페이지를 찾을 수 없음 | 머함']);
     }
 
     public function privacy(): never
@@ -288,6 +323,9 @@ final class WebController
     }
 
     /** 공개 페이지별 실제 내용 변경일(검색엔진 사이트맵 lastmod) */
+    /** 링크 공유 미리보기 이미지(1200×630, 약 90KB) */
+    private const OG_IMAGE = ['path' => '/pwa-icons/og-image.jpg', 'width' => 1200, 'height' => 630];
+
     /** 주휴수당 계산기 첫 화면의 한 주 근무시간(분), 주 20시간 */
     private const CALCULATOR_DEFAULT_WEEKLY_MINUTES = 1200;
 
@@ -1681,7 +1719,8 @@ final class WebController
                     <div class="col-12 col-md-4"><h2 class="h5">최저임금 비교</h2><p class="text-secondary mb-0">내 시급이 올해 최저임금과 전국 평균 시급에 비해 어느 정도인지 한눈에 확인합니다.</p></div>
                 </div>
             </section>
-            <section class="row g-3">%s</section>',
+            <section class="row g-3 mb-4">%s</section>
+            %s',
             $this->featureCards([
                 ['근무시간 입력', '근무일, 시작 시간, 종료 시간, 휴게 시간을 저장하고 나중에 수정할 수 있습니다.'],
                 ['기간별 조회', '이번 달, 지난달, 직접 지정한 기간의 근무 기록과 합계를 확인합니다.'],
@@ -1693,7 +1732,8 @@ final class WebController
                 ['미터기 꾸미기', '테마 4종과 보일 요소를 골라 나만의 출근 미터기를 만들 수 있습니다.'],
                 ['외식 메뉴 환산', '번 돈을 김밥, 자장면, 삼계탕 같은 외식 메뉴 개수로 바꿔 보여 줍니다.'],
                 ['근무확인서', '기간별 근무 내역을 인쇄용 근무확인서나 CSV 파일로 내려받을 수 있습니다.'],
-            ])
+            ]),
+            $this->calculatorLinks()
         );
     }
 
@@ -1715,7 +1755,7 @@ final class WebController
                     <li class="mb-3"><strong>시급을 입력해 예상 급여를 봅니다.</strong><div class="text-secondary">급여 설정에 시급을 넣으면 주휴수당과 가산수당을 반영한 예상 급여, 최저임금 비교를 함께 보여 줍니다.</div></li>
                     <li><strong>필요한 방식으로 전달합니다.</strong><div class="text-secondary">정기 발송 설정을 사용하면 저장된 근무 요약을 메시지로 보낼 수 있습니다.</div></li>
                 </ol>
-            </section>';
+            </section>' . $this->calculatorLinks();
     }
 
     private function faqPage(): string
@@ -1733,7 +1773,22 @@ final class WebController
                 ' . $this->faqItem('faqFive', '주휴수당도 계산되나요?', '네. 급여 설정에 시급을 입력하면 한 주에 15시간 이상 일한 주의 주휴수당을 포함해 예상 급여를 계산합니다. 실제 지급액은 근로계약과 사업장 사정에 따라 다를 수 있습니다.', false) . '
                 ' . $this->faqItem('faqSix', '공휴일에 일하면 가산수당이 붙나요?', '5인 이상 사업장으로 설정하면 일요일과 관공서 공휴일 근무를 휴일근로로 보고 가산을 반영합니다. 공휴일은 공공데이터 특일 정보로 자동 반영됩니다.', false) . '
                 ' . $this->faqItem('faqSeven', '출근 미터기는 무엇인가요?', '출근 버튼을 누르면 택시 미터기처럼 지금까지 번 돈이 실시간으로 올라가는 화면입니다. 테마와 보일 요소를 꾸밀 수 있고 전체화면으로도 볼 수 있습니다.', false) . '
-            </section>';
+            </section>' . $this->calculatorLinks();
+    }
+
+    /**
+     * 공개 페이지 하단에 붙이는 무료 계산기 안내(계산기 페이지로 내부 링크를 모은다).
+     */
+    private function calculatorLinks(): string
+    {
+        return sprintf(
+            '<section class="border rounded-2 bg-white p-3 mt-4"><h2 class="h5 mb-3">가입 없이 쓰는 무료 계산기</h2><div class="row g-3">
+                <div class="col-12 col-md-6"><a class="d-block border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s"><div class="fw-semibold mb-1">주휴수당 계산기 &gt;</div><div class="text-secondary small">시급과 한 주 근무시간으로 주휴수당과 한 달 예상 금액을 계산합니다.</div></a></div>
+                <div class="col-12 col-md-6"><a class="d-block border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s"><div class="fw-semibold mb-1">알바 월급 계산기 &gt;</div><div class="text-secondary small">주휴수당 포함 월급과 3.3%%·4대보험 공제 후 실수령액을 계산합니다.</div></a></div>
+            </div></section>',
+            WeeklyHolidayPayView::PATH,
+            MonthlyPayView::PATH
+        );
     }
 
     /**
@@ -3883,7 +3938,7 @@ HTML;
         $keywords = $meta['keywords'] ?? '';
         $robots = $meta['robots'] ?? 'noindex,nofollow';
         $canonical = $this->absoluteUrl($meta['canonical'] ?? $this->currentPath());
-        $ogImage = $this->absoluteUrl('/pwa-icons/og-image.png');
+        $ogImage = $this->absoluteUrl(self::OG_IMAGE['path']);
         $isLoggedIn = $hasSession && SessionService::userId() !== null;
         $supportUnreadCount = $isLoggedIn ? $this->supportUnreadAnswerCount() : 0;
         $supportBadge = $supportUnreadCount > 0
@@ -3901,7 +3956,7 @@ HTML;
             : '';
         $bodyClass = $mobileActionBar !== '' ? ' class="has-mobile-actions"' : '';
 
-        http_response_code(200);
+        http_response_code((int)($meta['status'] ?? 200));
         $this->securityHeaders();
         if (str_contains($robots, 'noindex')) {
             header('X-Robots-Tag: ' . $robots);
@@ -3922,9 +3977,9 @@ HTML;
         echo '<meta property="og:description" content="' . $this->h($description) . '">';
         echo '<meta property="og:url" content="' . $this->h($canonical) . '">';
         echo '<meta property="og:image" content="' . $this->h($ogImage) . '">';
-        echo '<meta property="og:image:width" content="1731">';
-        echo '<meta property="og:image:height" content="909">';
-        echo '<meta name="twitter:card" content="summary">';
+        echo '<meta property="og:image:width" content="' . self::OG_IMAGE['width'] . '">';
+        echo '<meta property="og:image:height" content="' . self::OG_IMAGE['height'] . '">';
+        echo '<meta name="twitter:card" content="summary_large_image">';
         echo '<meta name="twitter:title" content="' . $this->h($fullTitle) . '">';
         echo '<meta name="twitter:description" content="' . $this->h($description) . '">';
         echo '<meta name="twitter:image" content="' . $this->h($ogImage) . '">';

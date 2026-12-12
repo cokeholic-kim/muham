@@ -52,7 +52,7 @@ final class MonthlyPayView
     {
         return sprintf(
             '<div class="mb-4"><h1 class="h3 mb-1">알바 월급 계산기</h1><p class="text-secondary mb-0">시급, 하루 근무시간, 주 근무일수를 넣으면 주휴수당을 포함한 한 달 월급과 세금 뗀 실수령액을 계산합니다. %s년 최저시급은 %s원입니다.</p></div>',
-            date('Y'),
+            $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage)
         );
     }
@@ -217,7 +217,7 @@ final class MonthlyPayView
 
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 알바 월급 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>근무 형태</th><th class="text-end">월 주휴수당</th><th class="text-end">세전 월급</th></tr></thead><tbody>%s</tbody></table></div></section>',
-            date('Y'),
+            $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage),
             $rows
         );
@@ -254,6 +254,10 @@ final class MonthlyPayView
         return '<section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">근무시간이 매주 다르다면</h2><p class="text-secondary mb-0">머함에 출근·퇴근을 기록하면 실제 근무시간으로 주휴수당, 야간·휴일 가산, 공제까지 반영한 월 예상 급여를 계산해 드려요.</p></div>
             <a class="btn btn-primary" href="/signup">무료로 시작하기</a>
+        </section>
+        <section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+            <div><h2 class="h6 mb-1">주휴수당만 따로 확인하려면</h2><p class="text-secondary mb-0">한 주 근무시간으로 주휴수당 대상 여부와 금액, 주휴수당 포함 시급을 바로 볼 수 있어요.</p></div>
+            <a class="btn btn-outline-primary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>
         </section>
         <p class="text-secondary small mb-0">이 계산기는 참고용입니다. 실제 지급액은 근로계약, 근무 일정, 사업장 사정에 따라 다를 수 있습니다.</p>';
     }

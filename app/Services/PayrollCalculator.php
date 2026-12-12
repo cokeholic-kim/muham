@@ -53,7 +53,7 @@ final class PayrollCalculator
             $schedule->rateOn($period->to),
             $earnings,
             $deductions,
-            $schedule->hasRateBelow($policy->minimumHourlyWage, $period->from, $period->to)
+            $schedule->hasRateBelow($policy->minimumWageFor($period->to), $period->from, $period->to)
         );
     }
 

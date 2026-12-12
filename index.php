@@ -654,6 +654,10 @@ if (preg_match('#^/work-entries/([1-9][0-9]*)/delete$#', $path, $matches) === 1 
     $webController->deleteWorkEntry((int)$matches[1]);
 }
 
+if ($routeMethod === 'GET') {
+    $webController->notFound();
+}
+
 http_response_code(404);
 securityHeaders();
 header('Content-Type: text/plain; charset=utf-8');

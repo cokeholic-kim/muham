@@ -5,6 +5,7 @@ namespace App\Repositories;
 
 use App\Database\Database;
 use App\Dto\PayrollPolicy;
+use PDOException;
 use RuntimeException;
 
 final class PayrollPolicyRepository
@@ -14,9 +15,11 @@ final class PayrollPolicyRepository
     public function load(): PayrollPolicy
     {
         $values = $this->fetchValues();
+        $wagesByYear = $this->fetchMinimumWages();
+        [$wageYear, $minimumWage] = $this->currentMinimumWage($wagesByYear, (int)$this->required($values, 'minimum_hourly_wage'), (int)date('Y'));
 
         return new PayrollPolicy(
-            (int)$this->required($values, 'minimum_hourly_wage'),
+            $minimumWage,
             (float)$this->required($values, 'income_tax_rate'),
             (float)$this->required($values, 'national_pension_rate'),
             (float)$this->required($values, 'health_insurance_rate'),
@@ -30,8 +33,51 @@ final class PayrollPolicyRepository
             (int)$this->required($values, 'night_start_minute'),
             (int)$this->required($values, 'night_end_minute'),
             (int)$this->required($values, 'daily_regular_minutes'),
-            (int)$this->required($values, 'weekly_regular_minutes')
+            (int)$this->required($values, 'weekly_regular_minutes'),
+            $wageYear,
+            $wagesByYear
         );
+    }
+
+    /**
+     * @return array<int, int> 연도 => 최저시급. 마이그레이션 전(테이블 없음)이면 빈 배열.
+     */
+    private function fetchMinimumWages(): array
+    {
+        try {
+            $rows = Database::fetchAll('SELECT wage_year, hourly_wage FROM minimum_wages ORDER BY wage_year', []);
+        } catch (PDOException $e) {
+            error_log('[payroll-policy] 연도별 최저시급을 읽지 못해 기본값을 씁니다: ' . $e->getMessage());
+
+            return [];
+        }
+
+        $wages = [];
+
+        foreach ($rows as $row) {
+            $wages[(int)$row['wage_year']] = (int)$row['hourly_wage'];
+        }
+
+        return $wages;
+    }
+
+    /**
+     * 올해(이미 지난 가장 최근 해 포함) 최저시급과 그 연도. 연도별 값이 없으면 app_settings 값을 올해 값으로 본다.
+     *
+     * @param array<int, int> $wagesByYear
+     * @return array{0: int, 1: int}
+     */
+    private function currentMinimumWage(array $wagesByYear, int $fallbackWage, int $thisYear): array
+    {
+        $pastYears = array_filter(array_keys($wagesByYear), static fn (int $year): bool => $year <= $thisYear);
+
+        if ($pastYears === []) {
+            return [$thisYear, $fallbackWage];
+        }
+
+        $year = max($pastYears);
+
+        return [$year, $wagesByYear[$year]];
     }
 
     /**

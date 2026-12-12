@@ -43,6 +43,6 @@ final class WageBenchmarkService
 
     private function minimumWage(PayrollPolicy $policy): WageBenchmark
     {
-        return new WageBenchmark(self::MINIMUM_WAGE_LABEL, $policy->minimumHourlyWage, date('Y') . '년', self::MINIMUM_WAGE_SOURCE);
+        return new WageBenchmark(self::MINIMUM_WAGE_LABEL, $policy->minimumHourlyWage, $policy->minimumWageYear . '년', self::MINIMUM_WAGE_SOURCE);
     }
 }

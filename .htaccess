@@ -42,3 +42,18 @@ Options -Indexes
         Deny from all
     </FilesMatch>
 </IfModule>
+
+# 텍스트 응답 압축(전송량 감소)
+<IfModule mod_deflate.c>
+    <IfModule mod_filter.c>
+        AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml application/xml application/json application/javascript application/manifest+json image/svg+xml
+    </IfModule>
+</IfModule>
+
+# 아이콘·공유 이미지 같은 정적 파일은 브라우저가 30일 보관
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/x-icon "access plus 30 days"
+</IfModule>

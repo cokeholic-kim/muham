@@ -48,7 +48,7 @@ final class WeeklyHolidayPayView
     {
         return sprintf(
             '<div class="mb-4"><h1 class="h3 mb-1">주휴수당 계산기</h1><p class="text-secondary mb-0">시급과 한 주 근무시간을 넣으면 주휴수당과 한 달 예상 금액을 바로 계산합니다. %s년 최저시급은 %s원입니다.</p></div>',
-            date('Y'),
+            $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage)
         );
     }
@@ -148,7 +148,7 @@ final class WeeklyHolidayPayView
 
         return sprintf(
             '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 주휴수당 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>한 주 근무</th><th class="text-end">1주 주휴수당</th><th class="text-end">한 달 예상</th></tr></thead><tbody>%s</tbody></table></div></section>',
-            date('Y'),
+            $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage),
             $rows
         );
@@ -187,6 +187,10 @@ final class WeeklyHolidayPayView
         return '<section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">매주 계산하기 번거롭다면</h2><p class="text-secondary mb-0">머함에 근무시간을 기록하면 주휴수당과 공휴일 가산까지 반영한 월 예상 급여를 자동으로 계산해 드려요.</p></div>
             <a class="btn btn-primary" href="/signup">무료로 시작하기</a>
+        </section>
+        <section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+            <div><h2 class="h6 mb-1">한 달 월급과 실수령액도 궁금하다면</h2><p class="text-secondary mb-0">하루 근무시간과 주 근무일수로 주휴수당 포함 월급과 3.3%·4대보험 공제 후 실수령액을 계산해 보세요.</p></div>
+            <a class="btn btn-outline-primary" href="' . MonthlyPayView::PATH . '">알바 월급 계산기</a>
         </section>
         <p class="text-secondary small mb-0">이 계산기는 참고용입니다. 실제 지급액은 근로계약, 소정근로시간, 사업장 사정에 따라 다를 수 있습니다.</p>';
     }
