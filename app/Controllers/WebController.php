@@ -15,6 +15,9 @@ use App\Services\CsrfService;
 use App\Services\FoodPriceService;
 use App\Services\MeterPreferenceService;
 use App\Views\MeterSettingsView;
+use App\Views\WeeklyHolidayPayView;
+use App\Services\WeeklyHolidayPayCalculator;
+use App\Dto\WeeklyHolidayPayInput;
 use App\Services\WageBenchmarkService;
 use App\Views\WageComparisonView;
 use App\Services\HolidayService;
@@ -66,7 +69,9 @@ final class WebController
         private readonly WageBenchmarkService $wageBenchmarkService,
         private readonly WageComparisonView $wageComparisonView,
         private readonly MeterPreferenceService $meterPreferenceService,
-        private readonly MeterSettingsView $meterSettingsView
+        private readonly MeterSettingsView $meterSettingsView,
+        private readonly WeeklyHolidayPayCalculator $weeklyHolidayPayCalculator,
+        private readonly WeeklyHolidayPayView $weeklyHolidayPayView
     ) {
     }
 
@@ -130,6 +135,56 @@ final class WebController
         );
     }
 
+    /**
+     * 공개 주휴수당 계산기. 쿼리(wage, hours)가 없으면 올해 최저시급·주 20시간으로 보여 준다.
+     *
+     * @param array<string, mixed> $query
+     */
+    public function weeklyHolidayPayCalculator(array $query): never
+    {
+        $body = $this->weeklyHolidayPayBody($query);
+
+        $this->render('주휴수당 계산기', $body, [
+            'fullTitle' => '주휴수당 계산기 ' . date('Y') . ' - 알바 주휴수당 계산 방법 | 머함',
+            'description' => '시급과 한 주 근무시간만 넣으면 알바·파트타임 주휴수당과 한 달 예상 금액, 주휴수당 포함 시급을 바로 계산합니다. 주 15시간 조건과 계산 공식도 안내합니다.',
+            'keywords' => '주휴수당 계산기, 주휴수당 계산, 알바 주휴수당, 주휴수당 조건, 주 15시간 주휴수당, 주휴수당 포함 시급, 최저시급 주휴수당',
+            'robots' => 'index,follow',
+            'canonical' => WeeklyHolidayPayView::PATH,
+            'structuredData' => $this->weeklyHolidayPayStructuredData(),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private function weeklyHolidayPayBody(array $query): string
+    {
+        try {
+            $policy = $this->weeklyHolidayPayCalculator->policy();
+            $input = WeeklyHolidayPayInput::fromQuery($query, $policy->minimumHourlyWage, self::CALCULATOR_DEFAULT_WEEKLY_MINUTES);
+
+            return $this->weeklyHolidayPayView->page(
+                $this->weeklyHolidayPayCalculator->calculate($input),
+                $policy,
+                $this->weeklyHolidayPayCalculator->examples(),
+                WeeklyHolidayPayCalculator::WEEKS_PER_MONTH
+            );
+        } catch (Throwable $e) {
+            error_log('[weekly-holiday-pay] ' . $e->getMessage());
+
+            return '<div class="alert alert-warning">계산 기준을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>';
+        }
+    }
+
+    private function weeklyHolidayPayStructuredData(): string
+    {
+        try {
+            return $this->weeklyHolidayPayView->structuredData($this->weeklyHolidayPayCalculator->policy());
+        } catch (Throwable) {
+            return '';
+        }
+    }
+
     public function privacy(): never
     {
         $this->render(
@@ -179,11 +234,15 @@ final class WebController
     }
 
     /** 공개 페이지별 실제 내용 변경일(검색엔진 사이트맵 lastmod) */
+    /** 주휴수당 계산기 첫 화면의 한 주 근무시간(분), 주 20시간 */
+    private const CALCULATOR_DEFAULT_WEEKLY_MINUTES = 1200;
+
     private const PUBLIC_PAGE_LASTMOD = [
         '/' => '2026-12-12',
         '/features' => '2026-12-12',
         '/guide' => '2026-12-12',
         '/faq' => '2026-12-12',
+        WeeklyHolidayPayView::PATH => '2026-12-12',
         '/privacy' => '2026-05-25',
         '/terms' => '2026-05-25',
     ];
@@ -1501,6 +1560,7 @@ final class WebController
                         <div class="d-flex flex-wrap gap-2">
                             <a class="btn btn-primary btn-lg" href="%s">%s</a>
                             <a class="btn btn-outline-secondary btn-lg" href="/guide">사용 방법</a>
+                            <a class="btn btn-outline-secondary btn-lg" href="%s">주휴수당 계산기</a>
                         </div>
                     </div>
                     <div class="col-12 col-lg-5">
@@ -1533,6 +1593,7 @@ final class WebController
             </section>',
             $this->h($primaryHref),
             $this->h($primaryLabel),
+            WeeklyHolidayPayView::PATH,
             $this->featureCards([
                 ['빠른 입력', '날짜, 시작/종료 시간, 휴게 시간을 간단히 입력합니다.', $this->featureEntryPath('/work-entries/create')],
                 ['월별 정리', '기간별 근무일, 실근무 시간, 휴게 시간을 자동 합산합니다.', $this->featureEntryPath('/work-entries/search')],
@@ -3777,7 +3838,7 @@ HTML;
         $internalLinks = $isLoggedIn
             ? '<a class="btn btn-sm btn-outline-secondary" href="/support">문의' . $supportBadge . '</a><a class="btn btn-sm btn-outline-secondary" href="/health">상태</a><a class="btn btn-sm btn-outline-secondary" href="/index.html">AI 파서</a>'
             : '';
-        $publicLinks = '<a class="btn btn-sm btn-outline-secondary" href="/features">기능</a><a class="btn btn-sm btn-outline-secondary" href="/guide">가이드</a><a class="btn btn-sm btn-outline-secondary" href="/faq">FAQ</a>';
+        $publicLinks = '<a class="btn btn-sm btn-outline-secondary" href="/features">기능</a><a class="btn btn-sm btn-outline-secondary" href="/guide">가이드</a><a class="btn btn-sm btn-outline-secondary" href="/faq">FAQ</a><a class="btn btn-sm btn-outline-secondary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>';
         $mobileActionBar = $isLoggedIn && $this->showMobileActionBar($this->currentPath())
             ? $this->mobileActionBar()
             : '';
@@ -3815,6 +3876,7 @@ HTML;
         echo '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#05285f">';
         echo '<meta name="application-name" content="머함"><meta name="apple-mobile-web-app-title" content="머함">';
         echo $this->structuredData($fullTitle, $description, $canonical);
+        echo $meta['structuredData'] ?? '';
         echo $this->googleAnalyticsSnippet($title);
         echo '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">';
         echo '<style>html{min-height:100%}body{background:#f6f7f9;min-height:100vh;display:flex;flex-direction:column}main{flex:1 0 auto}.navbar{border-bottom:1px solid #dee2e6}.container-narrow{max-width:1120px}.table th,.table td{white-space:nowrap}.table td:nth-child(6){white-space:normal;min-width:160px}.display-5{letter-spacing:0}.lead{line-height:1.65}.site-footer{border-top:1px solid #dee2e6;background:#fff;flex-shrink:0}.mobile-action-bar{display:none}@media(max-width:767.98px){.has-mobile-actions{padding-bottom:50px}.mobile-action-bar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:1030;background:#fff;border-top:1px solid #dee2e6;padding:4px 10px calc(2px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px rgba(15,23,42,.08)}.mobile-action-bar .btn{display:flex;align-items:center;justify-content:center;height:40px;min-height:40px;padding-top:0;padding-bottom:0;line-height:1;font-size:.82rem}}@media(max-width:575.98px){.container-narrow{padding-left:14px;padding-right:14px}.table th,.table td{font-size:.875rem}}</style>';
@@ -3908,6 +3970,7 @@ HTML;
                     <a class="link-secondary text-decoration-none" href="/features">기능</a>
                     <a class="link-secondary text-decoration-none" href="/guide">가이드</a>
                     <a class="link-secondary text-decoration-none" href="/faq">FAQ</a>
+                    <a class="link-secondary text-decoration-none" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>
                     <a class="link-secondary text-decoration-none" href="/support">문의하기</a>
                     <a class="link-secondary text-decoration-none" href="/privacy">개인정보처리방침</a>
                     <a class="link-secondary text-decoration-none" href="/terms">이용약관</a>

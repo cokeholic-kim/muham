@@ -43,6 +43,10 @@ require_once __DIR__ . '/app/Repositories/MeterPreferenceRepository.php';
 require_once __DIR__ . '/app/Services/MeterPreferenceService.php';
 require_once __DIR__ . '/app/Views/ClockMeterAssets.php';
 require_once __DIR__ . '/app/Views/MeterSettingsView.php';
+require_once __DIR__ . '/app/Dto/WeeklyHolidayPayInput.php';
+require_once __DIR__ . '/app/Dto/WeeklyHolidayPayResult.php';
+require_once __DIR__ . '/app/Services/WeeklyHolidayPayCalculator.php';
+require_once __DIR__ . '/app/Views/WeeklyHolidayPayView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
@@ -105,6 +109,8 @@ use App\Repositories\MeterPreferenceRepository;
 use App\Services\MeterPreferenceService;
 use App\Views\ClockMeterAssets;
 use App\Views\MeterSettingsView;
+use App\Views\WeeklyHolidayPayView;
+use App\Services\WeeklyHolidayPayCalculator;
 use App\Repositories\WorkClockRepository;
 use App\Services\NotificationSettingService;
 use App\Services\PayrollCalculator;
@@ -402,7 +408,9 @@ $webController = new WebController(
     new WageBenchmarkService(new WageBenchmarkRepository()),
     new WageComparisonView(),
     new MeterPreferenceService(new MeterPreferenceRepository(), $auditLogService, $requestContext),
-    new MeterSettingsView()
+    new MeterSettingsView(),
+    new WeeklyHolidayPayCalculator(new PayrollPolicyRepository()),
+    new WeeklyHolidayPayView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -421,6 +429,10 @@ if ($path === '/guide' && $routeMethod === 'GET') {
 
 if ($path === '/faq' && $routeMethod === 'GET') {
     $webController->faq();
+}
+
+if ($path === WeeklyHolidayPayView::PATH && $routeMethod === 'GET') {
+    $webController->weeklyHolidayPayCalculator($_GET);
 }
 
 if ($path === '/privacy' && $routeMethod === 'GET') {
