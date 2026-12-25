@@ -27,6 +27,12 @@ final class ClockMeterAssets
 .clock-meter .meter-cancel{color:var(--meter-text);border-color:var(--meter-sub)}
 .clock-meter .meter-cancel:hover{background:var(--meter-sub);color:var(--meter-bg)}
 .clock-meter .meter-link{color:var(--meter-sub);font-size:.75rem}
+.clock-idle{display:grid;grid-template-columns:auto 1fr auto;gap:.75rem 1.5rem;align-items:center}
+.clock-idle .meter-horse-track{margin:0}
+.clock-idle-form{display:flex;align-items:flex-end;gap:.6rem}
+.clock-idle .form-label{color:var(--meter-sub);font-size:.85rem;margin-bottom:.25rem}
+.clock-idle .form-select{min-height:54px;min-width:9.5rem}
+@media(max-width:767.98px){.clock-idle{grid-template-columns:1fr}.clock-idle-form>div:has(select){flex:1}.clock-idle-form .btn{flex:1}}
 .meter-horse-track{margin:.25rem -.25rem .75rem;height:56px}
 .meter-horse-track canvas{display:block;width:100%;height:56px;image-rendering:pixelated}
 .odo{display:inline-flex}
@@ -103,6 +109,8 @@ HTML;
         var chosen = foods[0];
         foods.forEach(function (f) { if (f.price <= amount) { chosen = f; } });
         var count = Math.floor(amount / chosen.price * 10) / 10;
+        // 막 출근해 0.1개도 안 되면 아직 보여 주지 않는다
+        if (count <= 0) { foodEl.textContent = ''; return; }
         var text = chosen.emoji + ' ' + chosen.name + ' ' + count.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + chosen.unit + ' 어치';
         if (foodEl.dataset.name && foodEl.dataset.name !== chosen.name) { foodEl.classList.remove('food-up'); void foodEl.offsetWidth; foodEl.classList.add('food-up'); }
         foodEl.dataset.name = chosen.name;
@@ -159,7 +167,7 @@ HTML;
     ];
     // 말 높이(16칸)+땅 여백 2칸 기준으로 캔버스 높이에 맞춰 픽셀 크기를 정한다(전체화면에서 커짐)
     var ROWS = 18, MIN_SCALE = 3, WIDTH_RATIO = 0.85, FRAME_MS = 110, GROUND_SPEED_RATIO = 7 / 3;
-    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var still = meter.dataset.idle === '1' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var frame = 0, ground = 0, last = 0, scale = MIN_SCALE;
     function palette() {
         var style = getComputedStyle(meter);
@@ -200,7 +208,7 @@ HTML;
         requestAnimationFrame(loop);
     }
     draw();
-    if (!reduced) { requestAnimationFrame(loop); }
+    if (!still) { requestAnimationFrame(loop); }
     window.addEventListener('resize', draw);
     meter.addEventListener('meter-theme-change', draw);
 })();

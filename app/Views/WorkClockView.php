@@ -44,7 +44,7 @@ final class WorkClockView
         ?MeterPreference $preference = null
     ): string {
         if ($clock === null) {
-            return $this->assets->styles() . ($receipt === null ? '' : $this->receiptCard($receipt, $foodPrices)) . $this->idlePanel($csrfInput, $workplaceField);
+            return $this->assets->styles() . ($receipt === null ? '' : $this->receiptCard($receipt, $foodPrices)) . $this->idlePanel($csrfInput, $workplaceField, $preference ?? MeterPreference::defaults());
         }
 
         $data = new ClockMeterData(
@@ -88,22 +88,41 @@ final class WorkClockView
         return $this->meter($data, $this->previewActions());
     }
 
+    /**
+     * 소개 페이지 첫 화면: 가상 출근 기록으로 실제처럼 움직이는 미터기.
+     *
+     * @param array<int, FoodPrice> $foodPrices
+     */
+    public function demo(int $hourlyWage, array $foodPrices): string
+    {
+        $now = time();
+        $data = new ClockMeterData($now - self::PREVIEW_ELAPSED_SECONDS, $now, self::PREVIEW_WORKPLACE, $hourlyWage, $foodPrices, MeterPreference::defaults(), self::SETTINGS_PATH);
+
+        return $this->meter($data, '<p class="clock-meter-sub mb-0">올해 최저시급으로 1시간 23분 일한 예시 화면입니다.</p>');
+    }
+
     private function meter(ClockMeterData $data, string $actions): string
     {
         return $this->assets->styles() . $this->runningPanel($data, $actions) . $this->assets->meterScript() . $this->assets->horseScript() . $this->assets->fullscreenScript();
     }
 
-    private function idlePanel(string $csrfInput, string $workplaceField): string
+    /**
+     * 출근 전 미터기: 고른 테마 그대로, 말은 멈춰 서 있다가 출근하면 달린다.
+     */
+    private function idlePanel(string $csrfInput, string $workplaceField, MeterPreference $preference): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap" aria-label="출퇴근">
-                <div><h2 class="h5 mb-1">출근하셨나요?</h2><p class="text-secondary small mb-0">출근할 때 누르고 퇴근할 때 한 번 더 누르면 근무 기록이 저장됩니다. <a href="%s">🎨 미터기 꾸미기</a></p></div>
-                <form class="d-flex align-items-end gap-2" method="post" action="%s/in">%s<div>%s</div><button class="btn btn-success btn-lg text-nowrap" type="submit">출근하기</button></form>
-            </section>',
-            self::CUSTOMIZE_PATH,
+            '<section id="clockMeter" class="clock-meter clock-idle meter-theme-%s rounded-3 p-3 mb-3" data-idle="1" aria-label="출퇴근">
+                <div><h2 class="h4 mb-1">출근하셨나요?</h2><p class="clock-meter-sub mb-0">퇴근할 때 한 번 더 누르면 근무 기록이 저장됩니다.</p></div>
+                %s
+                <form class="clock-idle-form" method="post" action="%s/in">%s<div>%s</div><button class="btn btn-clock btn-lg text-nowrap" type="submit">출근하기</button></form>
+            </section>%s',
+            $this->h($preference->theme),
+            $this->horseBlock($preference),
             self::BASE_PATH,
             $csrfInput,
-            $workplaceField
+            $workplaceField,
+            $this->assets->horseScript()
         );
     }
 
@@ -141,7 +160,7 @@ final class WorkClockView
     private function elapsedBlock(ClockMeterData $data): string
     {
         $preference = $data->preference;
-        $workplace = $data->workplaceLabel === '' ? '' : $this->element($preference, 'workplace', 'span', '', ' · ' . $this->h($data->workplaceLabel));
+        $workplace = $data->workplaceLabel === '' ? '' : $this->element($preference, 'workplace', 'span', '', $this->h($data->workplaceLabel));
 
         return sprintf(
             '<div>
@@ -171,7 +190,7 @@ final class WorkClockView
             '<div class="ms-auto text-end">%s%s%s</div>',
             $this->element($preference, 'amount', 'div', '', sprintf('<div class="clock-meter-label">지금까지 예상 금액</div><div class="clock-meter-amount"><span aria-hidden="true">₩ </span><span id="clockOdo" class="odo" aria-label="약 %1$s원">%1$s</span></div>', $this->h(number_format($amount)))),
             $this->element($preference, 'food', 'div', 'clock-meter-food', $food === null ? '' : $this->h($food->label() . ' 어치'), ' id="meterFood" aria-live="polite"'),
-            $this->element($preference, 'wage', 'div', 'clock-meter-sub', $this->h(sprintf('시급 %s원 · 휴게시간 차감 전 · 참고용', number_format($data->hourlyWage))))
+            $this->element($preference, 'wage', 'div', 'clock-meter-sub', $this->h(sprintf('시급 %s원, 휴게시간을 빼기 전 금액', number_format($data->hourlyWage))))
         );
     }
 
@@ -194,9 +213,9 @@ final class WorkClockView
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                <p class="clock-meter-sub mb-0">퇴근하면 휴게시간은 법정 기준으로 자동 계산되며, 저장 후 수정할 수 있습니다. <a class="meter-link" href="%3$s">🎨 꾸미기</a></p>
+                <p class="clock-meter-sub mb-0">퇴근하면 휴게시간은 법정 기준으로 자동 계산되며, 저장 후 수정할 수 있습니다. <a class="meter-link" href="%3$s">꾸미기</a></p>
                 <div class="d-flex gap-2 ms-auto">
-                    <form method="post" action="%1$s/out">%2$s<button class="btn btn-warning btn-lg fw-semibold" type="submit">퇴근하기</button></form>
+                    <form method="post" action="%1$s/out">%2$s<button class="btn btn-clock btn-lg" type="submit">퇴근하기</button></form>
                     <form method="post" action="%1$s/cancel" onsubmit="return confirm(\'출근 기록을 취소할까요? 근무 기록은 저장되지 않습니다.\');">%2$s<button class="btn btn-outline-light btn-lg meter-cancel" type="submit">출근 취소</button></form>
                 </div>
             </div>',
@@ -209,9 +228,9 @@ final class WorkClockView
     private function previewActions(): string
     {
         return '<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                <p class="clock-meter-sub mb-0">미리보기 · 실제 출근 기록이 아닙니다.</p>
+                <p class="clock-meter-sub mb-0">미리보기입니다. 실제 출근 기록이 아닙니다.</p>
                 <div class="d-flex gap-2 ms-auto">
-                    <button class="btn btn-warning btn-lg fw-semibold" type="button" disabled>퇴근하기</button>
+                    <button class="btn btn-clock btn-lg" type="button" disabled>퇴근하기</button>
                     <button class="btn btn-outline-light btn-lg meter-cancel" type="button" disabled>출근 취소</button>
                 </div>
             </div>';
@@ -225,7 +244,7 @@ final class WorkClockView
         return sprintf(
             '<section class="clock-receipt border border-primary-subtle rounded-3 bg-white p-3 mb-3" aria-label="오늘 근무 정산">
                 <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                    <div><div class="small text-secondary">수고하셨어요! 오늘 근무가 저장됐어요</div><div class="fw-semibold">%s ~ %s · 휴게 %d분 · 실근무 %s</div></div>
+                    <div><div class="small text-secondary">수고하셨어요. 오늘 근무를 저장했습니다</div><div class="fw-semibold">%s ~ %s, 휴게 %d분 빼고 %s 근무</div></div>
                     %s
                 </div>
             </section>%s',

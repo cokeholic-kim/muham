@@ -25,12 +25,12 @@ final class WorkCalendarView
 
         return sprintf(
             '%s
-            <section class="border rounded-2 bg-white p-2 p-sm-3 mb-3">
+            <section class="panel p-2 p-sm-3 mb-3">
                 <table class="table table-bordered mb-0 work-calendar" style="table-layout:fixed">
                     <thead><tr>%s</tr></thead>
                     <tbody>%s</tbody>
                 </table>
-                <p class="small text-secondary mt-2 mb-0">근무 %d일 · 실근무 %s%s · 날짜를 누르면 그날 기록을 보거나 새로 입력합니다.</p>
+                <p class="small text-secondary mt-2 mb-0">%d일, %s 근무했습니다.%s 날짜를 누르면 기록을 보거나 새로 입력합니다.</p>
             </section>
             %s',
             $this->header($month),
@@ -52,7 +52,7 @@ final class WorkCalendarView
                     <a class="btn btn-outline-secondary" href="%s" aria-label="이전 달">&lt;</a>
                     <a class="btn btn-outline-secondary" href="/work-entries/calendar">이번 달</a>
                     <a class="btn btn-outline-secondary" href="%s" aria-label="다음 달">&gt;</a>
-                    <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                    
                 </div>
             </div>',
             $this->h($month->format('Y년 n월')),
@@ -120,13 +120,13 @@ final class WorkCalendarView
             '<td class="p-0 %s" style="height:64px"><a class="d-flex flex-column h-100 p-1 p-sm-2 text-decoration-none text-body" href="%s" aria-label="%s">
                 <span class="small fw-semibold %s">%s</span>%s%s
             </a></td>',
-            $isToday ? 'table-primary' : '',
+            $isToday ? 'calendar-today' : '',
             $this->h($href),
             $this->h($date . ($holidayName === null ? '' : ' ' . $holidayName) . ($minutes === null ? ' 근무 입력' : ' 근무 보기')),
             $holidayName === null ? $this->weekdayClass($weekdayIndex) : self::HOLIDAY_CLASS,
             $day->format('j'),
             $this->holidayLabel($holidayName),
-            $minutes === null ? '' : sprintf('<span class="badge text-bg-success mt-auto align-self-start" style="font-size:.68rem;padding:.25em .35em">%s</span>', $this->h($this->formatHours($minutes)))
+            $minutes === null ? '' : sprintf('<span class="badge text-bg-primary mt-auto align-self-start" style="font-size:.72rem;padding:.25em .35em">%s</span>', $this->h($this->formatHours($minutes)))
         );
     }
 
@@ -169,7 +169,7 @@ final class WorkCalendarView
             return '';
         }
 
-        return sprintf(' · <span class="text-danger">공휴일 근무 %d일(%s)</span>', count($workedHolidays), $this->h($this->formatMinutes(array_sum($workedHolidays))));
+        return sprintf(' <span class="text-danger">그중 공휴일 근무는 %d일(%s)입니다.</span>', count($workedHolidays), $this->h($this->formatMinutes(array_sum($workedHolidays))));
     }
 
     private function weekdayClass(int $index): string

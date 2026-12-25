@@ -1,0 +1,134 @@
+/* 머함 공통 스타일. 남색은 기본 동작, 호박색은 출퇴근과 현재 위치에만 쓴다. */
+:root{
+    --navy:#05285f;--navy-deep:#0b1a36;--amber:#fbbf24;--amber-dark:#b45309;
+    --paper:#eef2f8;--line:#d3dceb;--ink:#142039;--muted:#53617b;--danger:#b42318;
+    --bs-body-color:var(--ink);--bs-body-bg:var(--paper);--bs-border-color:var(--line);
+    --bs-secondary-color:var(--muted);--bs-secondary-rgb:83,97,123;
+    --bs-primary:var(--navy);--bs-primary-rgb:5,40,95;--bs-danger-rgb:180,35,24;
+    --bs-link-color:#0b3f94;--bs-link-color-rgb:11,63,148;--bs-link-hover-color-rgb:5,40,95;
+    --bs-body-font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+html{min-height:100%}
+body{min-height:100vh;display:flex;flex-direction:column;background:var(--paper);word-break:keep-all;overflow-wrap:break-word;letter-spacing:-.005em}
+main{flex:1 0 auto}
+h1,h2,h3,.h1,.h2,.h3,.h4,.h5,.h6{font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+p{text-wrap:pretty}
+.container-narrow{max-width:1040px}
+.text-secondary{color:var(--muted)!important}
+:focus-visible{outline:3px solid var(--amber-dark);outline-offset:2px}
+
+/* 버튼과 입력칸: 손가락으로 누르기 좋은 높이 */
+.btn{--bs-btn-border-radius:.5rem;--bs-btn-font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:46px}
+.btn-sm{--bs-btn-border-radius:.45rem;min-height:40px}
+.btn-lg{min-height:54px;--bs-btn-font-size:1.1rem}
+.btn-primary,.btn-secondary{--bs-btn-bg:var(--navy);--bs-btn-border-color:var(--navy);--bs-btn-hover-bg:#0b3f94;--bs-btn-hover-border-color:#0b3f94;--bs-btn-active-bg:var(--navy-deep);--bs-btn-active-border-color:var(--navy-deep);--bs-btn-disabled-bg:var(--navy);--bs-btn-disabled-border-color:var(--navy)}
+.btn-outline-primary,.btn-outline-secondary{--bs-btn-color:var(--navy);--bs-btn-border-color:#a9b8d1;--bs-btn-bg:#fff;--bs-btn-hover-bg:#e2eaf7;--bs-btn-hover-color:var(--navy);--bs-btn-hover-border-color:var(--navy);--bs-btn-active-bg:var(--navy);--bs-btn-active-border-color:var(--navy);--bs-btn-active-color:#fff}
+.btn-outline-danger{--bs-btn-color:var(--danger);--bs-btn-border-color:#e3b1ac;--bs-btn-hover-bg:var(--danger);--bs-btn-hover-border-color:var(--danger)}
+.btn-clock{--bs-btn-color:var(--navy-deep);--bs-btn-bg:var(--amber);--bs-btn-border-color:var(--amber);--bs-btn-hover-color:var(--navy-deep);--bs-btn-hover-bg:#fcd34d;--bs-btn-hover-border-color:#fcd34d;--bs-btn-active-color:var(--navy-deep);--bs-btn-active-bg:#f59e0b;--bs-btn-active-border-color:#f59e0b;--bs-btn-disabled-color:var(--navy-deep);--bs-btn-disabled-bg:var(--amber);--bs-btn-disabled-border-color:var(--amber);--bs-btn-font-weight:700}
+.form-control,.form-select{min-height:46px;background-color:#fff;border-color:#a9b8d1;border-radius:.5rem}
+.form-control-sm{min-height:40px}
+.form-control:focus,.form-select:focus,.form-check-input:focus{border-color:var(--navy);box-shadow:0 0 0 3px rgba(5,40,95,.18)}
+.form-check-input:checked{background-color:var(--navy);border-color:var(--navy)}
+.form-label{font-weight:600}
+.form-check-input{border-color:#8294b3}
+.nav-pills{gap:.4rem;--bs-nav-pills-link-active-bg:var(--navy)}
+.nav-pills .nav-link{min-height:42px;border:1px solid #a9b8d1;background:#fff}
+.nav-pills .nav-link.active{border-color:var(--navy);background:var(--navy)}
+summary{cursor:pointer}
+
+/* 묶음: 큰 단위 하나에만 쓰고, 안쪽 값은 선으로만 나눈다 */
+.panel{background:#fff;border:1px solid var(--line);border-radius:.875rem}
+.stat{padding:.5rem 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.table{font-variant-numeric:tabular-nums;--bs-table-bg:transparent}
+.table th,.table td{white-space:nowrap}
+.table .cell-wrap{white-space:normal;min-width:160px}
+.accordion{--bs-accordion-bg:#fff;--bs-accordion-btn-bg:#fff;--bs-accordion-border-color:var(--line);--bs-accordion-inner-border-radius:.8rem;--bs-accordion-border-radius:.875rem;--bs-accordion-active-bg:#fff;--bs-accordion-active-color:var(--navy);--bs-accordion-btn-focus-box-shadow:none}
+.accordion-button{font-weight:600}
+
+/* 위쪽 메뉴 */
+.site-nav{background:#fff;border-bottom:1px solid var(--line)}
+.site-nav .container{min-height:60px;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.site-brand{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;font-size:1.25rem;font-weight:800;color:var(--navy);text-decoration:none;margin-right:auto}
+.site-brand img{border-radius:.4rem}
+.site-links{display:flex;align-items:center;gap:.15rem}
+.site-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 .75rem;color:var(--ink);font-weight:500;text-decoration:none;border-bottom:3px solid transparent;border-top:3px solid transparent}
+.site-links a:hover{color:var(--navy);text-decoration:underline;text-underline-offset:.3em}
+.site-links a[aria-current]{font-weight:700;color:var(--navy);border-bottom-color:var(--amber)}
+.nav-toggle{display:none}
+.account-menu .dropdown-item{min-height:44px;display:flex;align-items:center}
+.site-footer{background:#fff;border-top:1px solid var(--line)}
+.site-footer a{display:inline-flex;align-items:center;min-height:32px;color:var(--muted);text-decoration:none}
+.site-footer a:hover{text-decoration:underline}
+.tab-bar{display:none}
+
+/* 근무 기록 한 줄 */
+.entry-list{list-style:none;margin:0;padding:0}
+.entry-list li+li{border-top:1px solid var(--line)}
+.entry-row{display:grid;grid-template-columns:6.5rem 9.5rem 1fr auto;gap:.1rem 1rem;align-items:baseline;padding:.9rem 1rem;color:inherit;text-decoration:none;font-variant-numeric:tabular-nums}
+.entry-row:hover{background:#f5f8fd}
+.entry-date{font-weight:700}
+.entry-date .is-sat{color:#0b3f94}.entry-date .is-sun{color:var(--danger)}
+.entry-note{color:var(--muted);overflow-wrap:anywhere}
+.entry-hours{font-weight:700;text-align:right}
+.entry-hours small{display:block;font-weight:400;color:var(--muted)}
+
+/* 급여 요약 */
+.pay-net{font-size:clamp(2.1rem,8vw,2.9rem);font-weight:800;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.pay-lines{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;margin:.35rem 0 .75rem;font-variant-numeric:tabular-nums}
+.pay-lines div{display:flex;gap:.5rem}
+.pay-lines dt{font-weight:400;color:var(--muted)}.pay-lines dd{margin:0;font-weight:600}
+.pay-places>*{border:0;border-top:1px solid var(--line);padding:.75rem 0;background:none}
+
+/* 더보기 목록 */
+.menu-list{list-style:none;margin:0;padding:0}
+.menu-list li+li{border-top:1px solid var(--line)}
+.menu-list a{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:60px;padding:.65rem 1rem;color:inherit;text-decoration:none}
+.menu-list a:hover{background:#f5f8fd}
+.menu-list strong{display:block;font-weight:600}
+.menu-list small{color:var(--muted)}
+.menu-state{white-space:nowrap;color:var(--muted);font-size:.9rem}
+
+/* 소개 페이지 */
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:3rem;align-items:center;padding:2.5rem 0 3.5rem}
+.hero h1{font-size:clamp(2.1rem,5.2vw,3.35rem);font-weight:800;line-height:1.18;letter-spacing:-.035em;color:var(--navy)}
+.hero-text{font-size:1.1rem;line-height:1.7;max-width:34rem;color:var(--muted)}
+.hero .clock-meter{margin:0!important;padding:1.5rem!important}
+.intro-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:3rem;padding:3rem 0;border-top:1px solid var(--line)}
+.intro-split h2,.feature-group h2{font-size:1.6rem}
+.sum-table{width:100%;font-variant-numeric:tabular-nums}
+.sum-table th{font-weight:400;padding:.6rem 0}.sum-table td{text-align:right;padding:.6rem 0;font-weight:600}
+.sum-table tr+tr{border-top:1px solid var(--line)}
+.sum-table .is-total th,.sum-table .is-total td{font-weight:800;font-size:1.35rem;color:var(--navy);border-top:2px solid var(--navy)}
+.feature-group{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:1rem 3rem;padding:2.25rem 0;border-top:1px solid var(--line)}
+.feature-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem 2.5rem;margin:0}
+.feature-list dt{font-weight:700}.feature-list dd{margin:.2rem 0 0;color:var(--muted)}
+.calc-links a{display:block;padding:1rem 0;color:inherit;text-decoration:none}
+.calc-links a:hover strong{text-decoration:underline;text-underline-offset:.25em}
+.calc-links a+a{border-top:1px solid var(--line)}
+.calc-links strong{display:block;color:var(--navy);font-size:1.1rem}
+
+@media(max-width:767.98px){
+    .container-narrow{padding-left:16px;padding-right:16px}
+    .panel{margin-left:-16px;margin-right:-16px;border-left:0;border-right:0;border-radius:0}
+    .site-nav .container{min-height:56px}
+    .site-nav.is-app .site-links{display:none}
+    .site-nav.is-public .site-links{display:none;order:5;flex-basis:100%;flex-direction:column;align-items:stretch;padding-bottom:.5rem}
+    .site-nav.is-public .site-links.is-open{display:flex}
+    .site-nav.is-public .site-links a{padding:0;border:0;border-top:1px solid var(--line)}
+    .nav-toggle{display:inline-flex}
+    .has-tab-bar{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+    .tab-bar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;inset:auto 0 0;z-index:1030;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+    .tab-bar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;font-size:.75rem;font-weight:500;color:var(--muted);text-decoration:none;border-top:3px solid transparent}
+    .tab-bar a[aria-current]{color:var(--navy);font-weight:700;border-top-color:var(--amber)}
+    .tab-badge{position:absolute;top:6px;left:calc(50% + 8px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#fff;font-size:.7rem;line-height:18px;text-align:center}
+    .entry-row{grid-template-columns:1fr auto;padding:.85rem 1rem}
+    .entry-date{grid-area:1/1}.entry-hours{grid-area:1/2/3/3}.entry-time{grid-area:2/1}.entry-note{grid-area:3/1/4/3}
+    .hero{grid-template-columns:minmax(0,1fr);gap:2rem;padding:1.25rem 0 2.5rem}
+    .hero .btn{width:100%}
+    .intro-split,.feature-group,.feature-list{grid-template-columns:minmax(0,1fr)}
+    .intro-split{gap:1.5rem;padding:2.25rem 0}
+    .feature-group{padding:1.75rem 0}.feature-list{gap:1.1rem}
+}
+.work-calendar .calendar-today{box-shadow:inset 0 0 0 2px var(--amber-dark)}
+.clock-meter-badge [data-meter-el]{padding-left:.55rem;border-left:1px solid currentColor}
+.pay-places>li:first-child{border-top:0;padding-top:0}

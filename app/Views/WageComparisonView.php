@@ -20,7 +20,7 @@ final class WageComparisonView
         }
 
         return sprintf(
-            '%s<section class="border rounded-2 bg-white p-3 mb-3" aria-label="내 시급 비교">
+            '%s<section class="panel p-3 mb-3" aria-label="내 시급 비교">
                 <h2 class="h5 mb-1">내 시급은 어느 정도일까?</h2>
                 <p class="small text-secondary mb-0">%s</p>
                 <div class="wage-scale" role="img" aria-label="%s">%s</div>
@@ -45,7 +45,7 @@ final class WageComparisonView
         }
 
         return sprintf(
-            '내 시급 <strong class="text-body">%s원</strong> · 다음 목표 <strong class="text-body">%s</strong>까지 시간당 %s원 남았어요',
+            '내 시급 <strong class="text-body">%s원</strong>, 다음 목표 <strong class="text-body">%s</strong>까지 시간당 %s원 남았어요',
             $this->h(number_format($comparison->myWage)),
             $this->h($target->label),
             $this->h(number_format($target->hourlyWage - $comparison->myWage))
@@ -103,7 +103,7 @@ final class WageComparisonView
             $comparison->benchmarks
         ));
 
-        return '출처: ' . implode(', ', $sources) . ' · 평균은 시간당 임금총액(상여 포함) 기준이라 참고용입니다.';
+        return '출처: ' . implode(', ', $sources) . '. 평균은 시간당 임금총액(상여 포함) 기준이라 참고용입니다.';
     }
 
     private function styles(): string

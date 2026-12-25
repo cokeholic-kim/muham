@@ -22,14 +22,14 @@ final class MeterSettingsView
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
-                <div><h1 class="h3 mb-1">🎨 미터기 꾸미기</h1><p class="text-secondary mb-0">출근 중 미터기에 보일 요소와 색을 고르세요. 아래에서 바꾸면 미리보기에 바로 보입니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                <div><h1 class="h3 mb-1">미터기 꾸미기</h1><p class="text-secondary mb-0">출근 중에 볼 색과 내용을 고르세요. 바꾸면 미리보기에 바로 보입니다.</p></div>
+                
             </div>
             %s
-            <form method="post" action="%s" class="border rounded-2 bg-white p-3 mb-3" id="meterSettingsForm">%s
+            <form method="post" action="%s" class="panel p-3 mb-3" id="meterSettingsForm">%s
                 <h2 class="h6">테마</h2>
                 <div class="row g-2 mb-3">%s</div>
-                <h2 class="h6">보일 요소</h2>
+                <h2 class="h6">보일 내용</h2>
                 <div class="row g-2 mb-3">%s</div>
                 <button class="btn btn-primary" type="submit">저장</button>
             </form>%s',

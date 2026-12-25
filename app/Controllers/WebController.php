@@ -33,7 +33,11 @@ use App\Services\WorkClockService;
 use App\Services\WorkplaceService;
 use App\Services\WorkEntryService;
 use App\Services\WorkEntryImportService;
+use App\Views\AppLayoutView;
+use App\Views\MoreMenuView;
 use App\Views\PayrollView;
+use App\Views\PublicPageView;
+use App\Views\WorkEntryListView;
 use App\Views\WorkCalendarView;
 use App\Views\WorkEntryExportView;
 use App\Views\WorkplaceView;
@@ -47,6 +51,9 @@ final class WebController
 {
     /** 근무 기록이 하나도 없을 때 입력 폼의 기본 시작·종료 시각 */
     private const DEFAULT_ENTRY_TIMES = ['start' => '09:00', 'end' => '18:00'];
+
+    /** 홈에 보여 줄 최근 근무 수 */
+    private const HOME_ENTRY_COUNT = 5;
 
     public function __construct(
         private readonly AuthController $authController,
@@ -76,7 +83,11 @@ final class WebController
         private readonly WeeklyHolidayPayCalculator $weeklyHolidayPayCalculator,
         private readonly WeeklyHolidayPayView $weeklyHolidayPayView,
         private readonly MonthlyPayCalculator $monthlyPayCalculator,
-        private readonly MonthlyPayView $monthlyPayView
+        private readonly MonthlyPayView $monthlyPayView,
+        private readonly AppLayoutView $appLayoutView,
+        private readonly MoreMenuView $moreMenuView,
+        private readonly WorkEntryListView $workEntryListView,
+        private readonly PublicPageView $publicPageView
     ) {
     }
 
@@ -95,11 +106,54 @@ final class WebController
         );
     }
 
+    /**
+     * 첫 화면: 올해 최저시급으로 움직이는 미터기와 월급 예시. 기준값을 못 읽으면 그 부분만 뺀다.
+     */
+    private function landingPage(): string
+    {
+        $isLoggedIn = $this->hasSessionCookie() && SessionService::userId() !== null;
+
+        try {
+            $example = $this->monthlyPayCalculator->calculate($this->monthlyPayCalculator->defaults());
+            $meter = $this->workClockView->demo($example->input->hourlyWage, $this->foodPriceService->activePrices());
+        } catch (Throwable $e) {
+            error_log('[landing] ' . $e->getMessage());
+            $example = null;
+            $meter = '';
+        }
+
+        return $this->publicPageView->landing($meter, $example, $isLoggedIn);
+    }
+
+    /**
+     * 더보기: 설정과 도움말, 로그아웃을 모은 화면.
+     */
+    public function moreMenu(): never
+    {
+        $user = $this->requireWebUser();
+
+        try {
+            $setting = $this->notificationSettingService->findForUser($user);
+        } catch (Throwable $e) {
+            error_log('[more-menu] ' . $e->getMessage());
+            $setting = null;
+        }
+
+        $this->render('더보기', $this->moreMenuView->page(
+            (string)$user['name'],
+            (string)$user['email'],
+            ($user['role'] ?? '') === 'admin',
+            $this->notificationSettingStatus($setting),
+            $this->supportUnreadAnswerCount(),
+            CsrfService::input()
+        ));
+    }
+
     public function features(): never
     {
         $this->render(
             '기능',
-            $this->featuresPage(),
+            $this->publicPageView->features(),
             [
                 'fullTitle' => '머함 기능 - 근무시간 입력과 월별 정리',
                 'description' => '머함은 근무시간 입력, 월별 조회, 주휴수당과 공휴일 가산을 반영한 예상 급여 계산, 출근 미터기로 파트타임 근무 내역 관리를 돕습니다.',
@@ -114,7 +168,7 @@ final class WebController
     {
         $this->render(
             '사용 가이드',
-            $this->guidePage(),
+            $this->publicPageView->guide(),
             [
                 'fullTitle' => '머함 사용 가이드 - 알바 근무시간 기록 방법',
                 'description' => '머함에서 알바 근무시간을 기록하고 월별 내역을 확인한 뒤 필요한 사람에게 전달하는 기본 사용 방법입니다.',
@@ -129,10 +183,10 @@ final class WebController
     {
         $this->render(
             '자주 묻는 질문',
-            $this->faqPage(),
+            $this->publicPageView->faq(),
             [
                 'fullTitle' => '머함 FAQ - 근무시간 관리 질문',
-                'description' => '머함 근무시간 관리 웹앱의 사용 범위, AI 변환, 알림 발송, 데이터 관리에 대한 자주 묻는 질문입니다.',
+                'description' => '머함은 무료인지, 주휴수당과 공휴일 가산이 계산되는지, 근무 기록은 누가 볼 수 있는지 자주 묻는 질문에 답합니다.',
                 'keywords' => '머함 FAQ, 뭐함 FAQ, 근무시간 관리 질문, 알바 근무 기록',
                 'robots' => 'index,follow',
                 'canonical' => '/faq',
@@ -330,10 +384,10 @@ final class WebController
     private const CALCULATOR_DEFAULT_WEEKLY_MINUTES = 1200;
 
     private const PUBLIC_PAGE_LASTMOD = [
-        '/' => '2026-12-12',
-        '/features' => '2026-12-12',
-        '/guide' => '2026-12-12',
-        '/faq' => '2026-12-12',
+        '/' => '2026-12-25',
+        '/features' => '2026-12-25',
+        '/guide' => '2026-12-25',
+        '/faq' => '2026-12-25',
         WeeklyHolidayPayView::PATH => '2026-12-12',
         MonthlyPayView::PATH => '2026-12-12',
         '/privacy' => '2026-05-25',
@@ -398,7 +452,6 @@ final class WebController
 
         try {
             $this->authController->login($payload);
-            $this->flash('success', '로그인되었습니다.');
             $this->redirect($returnTo);
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
@@ -669,19 +722,16 @@ final class WebController
         $monthTo = date('Y-m-d');
 
         try {
-            $entries = $this->labelWorkplaces($user, $this->workEntryService->recent($user, 10));
+            $entries = $this->labelWorkplaces($user, $this->workEntryService->recent($user, self::HOME_ENTRY_COUNT));
             $summary = $this->workEntryService->summary($user, ['from' => $monthFrom, 'to' => $monthTo]);
-            $notificationSetting = $this->notificationSettingService->findForUser($user);
         } catch (Throwable $e) {
             $entries = [];
             $summary = $this->emptySummary($monthFrom, $monthTo);
-            $notificationSetting = null;
             $this->flash('danger', $e->getMessage());
         }
 
-        $topPanels = $this->clockPanel($user);
-        $payrollPanel = $this->payrollPanel($user, $monthFrom, date('Y-m-t'), '이번 달 예상 급여');
-        $this->render('근무 기록', $this->workEntriesHomePage($user, $entries, $summary, $notificationSetting, $topPanels, $payrollPanel));
+        $payrollPanel = $this->payrollPanel($user, $monthFrom, date('Y-m-t'), date('n월') . ' 예상 급여');
+        $this->render('근무 기록', $this->workEntryListView->homePage($this->clockPanel($user), $payrollPanel, $entries, $summary));
     }
 
     /**
@@ -722,7 +772,7 @@ final class WebController
     public function importWorkEntriesForm(): never
     {
         $user = $this->requireWebUser();
-        $this->render('근무시간 일괄 입력', $this->importWorkEntriesPage($this->workEntryImportService->aiStatus($user)));
+        $this->render('여러 날 한 번에 입력', $this->importWorkEntriesPage($this->workEntryImportService->aiStatus($user)));
     }
 
     /**
@@ -1039,7 +1089,12 @@ final class WebController
         return array_map(function (array $entry) use ($names, $defaultName): array {
             $label = $names[(int)($entry['workplace_id'] ?? 0)] ?? $defaultName;
 
-            return ['memo' => trim(sprintf('[%s] %s', $label, (string)($entry['memo'] ?? '')))] + $entry;
+            // 화면 목록은 근무지와 메모를 나눠 쓰고, CSV·인쇄는 합친 memo를 쓴다
+            return [
+                'memo' => trim(sprintf('[%s] %s', $label, (string)($entry['memo'] ?? ''))),
+                'plain_memo' => (string)($entry['memo'] ?? ''),
+                'workplace_label' => $label,
+            ] + $entry;
         }, $entries);
     }
 
@@ -1431,7 +1486,7 @@ final class WebController
         $user = $this->requireWebUser();
         $setting = $this->notificationSettingService->findForUser($user);
 
-        $this->render('정기 발송 설정', $this->notificationSettingsPage($setting));
+        $this->render('정기 발송', $this->notificationSettingsPage($setting, ($user['role'] ?? '') === 'admin'));
     }
 
     /**
@@ -1604,14 +1659,14 @@ final class WebController
             ? sprintf('<input type="hidden" name="returnTo" value="%s">', $this->h($returnTo))
             : '';
         $rememberField = $action === '/login'
-            ? '<div class="form-check mb-3"><input class="form-check-input" id="rememberMe" type="checkbox" name="rememberMe" value="1"><label class="form-check-label" for="rememberMe">자동로그인</label></div>'
+            ? '<div class="form-check mb-3"><input class="form-check-input" id="rememberMe" type="checkbox" name="rememberMe" value="1"><label class="form-check-label" for="rememberMe">로그인 유지</label></div>'
             : '';
 
         return sprintf(
             '<div class="row justify-content-center">
                 <div class="col-12 col-sm-10 col-md-7 col-lg-5">
                     <h1 class="h3 mb-3">%s</h1>
-                    <form class="border rounded-2 bg-white p-4" method="post" action="%s">
+                    <form class="panel p-4" method="post" action="%s">
                         %s
                         %s
                         %s
@@ -1637,160 +1692,6 @@ final class WebController
         );
     }
 
-    private function landingPage(): string
-    {
-        $loggedIn = $this->hasSessionCookie() && SessionService::userId() !== null;
-        $primaryHref = $loggedIn ? '/work-entries' : '/signup';
-        $primaryLabel = $loggedIn ? '내 근무 기록 보기' : '무료로 시작하기';
-
-        return sprintf(
-            '<section class="py-4 py-md-5">
-                <div class="row align-items-center g-4 g-lg-5">
-                    <div class="col-12 col-lg-7">
-                        <span class="badge text-bg-primary mb-3">머함 · 파트타임 근무시간 관리</span>
-                        <h1 class="display-5 fw-semibold mb-3">머함에서 알바 근무시간을 기록하고 정리해서 바로 전달하세요</h1>
-                        <p class="lead text-secondary mb-4">머함은 출근과 퇴근 시간, 휴게 시간, 월별 합계를 한 곳에서 관리하고 주휴수당과 공휴일 가산까지 반영한 예상 급여를 계산하는 웹앱입니다. 뭐함처럼 쉽게 근무 내역을 입력하고 필요한 기간만 빠르게 확인할 수 있습니다.</p>
-                        <div class="d-flex flex-wrap gap-2">
-                            <a class="btn btn-primary btn-lg" href="%s">%s</a>
-                            <a class="btn btn-outline-secondary btn-lg" href="/guide">사용 방법</a>
-                            <a class="btn btn-outline-secondary btn-lg" href="%s">주휴수당 계산기</a>
-                            <a class="btn btn-outline-secondary btn-lg" href="%s">월급 계산기</a>
-                        </div>
-                    </div>
-                    <div class="col-12 col-lg-5">
-                        <div class="border rounded-2 bg-white p-3 shadow-sm">
-                            <div class="d-flex align-items-center gap-3 mb-3">
-                                <img src="/pwa-icons/icon-192.png" width="56" height="56" alt="" class="rounded-2">
-                                <div>
-                                    <div class="fw-semibold">이번 달 근무 요약</div>
-                                    <div class="text-secondary small">모바일에서도 바로 확인</div>
-                                </div>
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-4"><div class="border rounded-2 p-2"><div class="text-secondary small">근무일</div><div class="fs-5 fw-semibold">12일</div></div></div>
-                                <div class="col-4"><div class="border rounded-2 p-2"><div class="text-secondary small">실근무</div><div class="fs-5 fw-semibold">58:30</div></div></div>
-                                <div class="col-4"><div class="border rounded-2 p-2"><div class="text-secondary small">기록</div><div class="fs-5 fw-semibold">18건</div></div></div>
-                            </div>
-                            <div class="list-group list-group-flush border rounded-2">
-                                <div class="list-group-item d-flex justify-content-between"><span>05/03 09:00 - 14:00</span><strong>5:00</strong></div>
-                                <div class="list-group-item d-flex justify-content-between"><span>05/05 18:00 - 22:30</span><strong>4:30</strong></div>
-                                <div class="list-group-item d-flex justify-content-between"><span>05/08 10:00 - 16:00</span><strong>5:30</strong></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-            <section class="py-4 border-top">
-                <div class="row g-3">
-                    %s
-                </div>
-            </section>',
-            $this->h($primaryHref),
-            $this->h($primaryLabel),
-            WeeklyHolidayPayView::PATH,
-            MonthlyPayView::PATH,
-            $this->featureCards([
-                ['빠른 입력', '날짜, 시작/종료 시간, 휴게 시간을 간단히 입력합니다.', $this->featureEntryPath('/work-entries/create')],
-                ['월별 정리', '기간별 근무일, 실근무 시간, 휴게 시간을 자동 합산합니다.', $this->featureEntryPath('/work-entries/search')],
-                ['일괄 변환', '여러 줄의 근무 메모를 한 번에 근무 기록으로 변환합니다.', $this->featureEntryPath('/work-entries/import')],
-                ['정기 발송', '필요한 근무 요약을 텔레그램이나 디스코드로 전달합니다.', $this->featureEntryPath('/notification-settings')],
-                ['출근 미터기', '출근 버튼을 누르면 택시 미터기처럼 지금까지 번 돈이 실시간으로 올라갑니다.', $this->featureEntryPath('/work-entries')],
-                ['예상 급여 계산', '시급을 입력하면 주휴수당과 연장·야간·휴일 가산을 반영한 월 예상 급여를 보여 줍니다.', $this->featureEntryPath('/payroll-settings')],
-                ['공휴일 자동 반영', '공공데이터 특일 정보로 공휴일을 달력에 표시하고 휴일근로 가산에 반영합니다.', $this->featureEntryPath('/work-entries/calendar')],
-                ['최저임금 비교', '내 시급을 올해 최저임금, 전국 평균 시급과 나란히 비교해 볼 수 있습니다.', $this->featureEntryPath('/payroll-settings')],
-            ])
-        );
-    }
-
-    private function featuresPage(): string
-    {
-        return sprintf(
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">머함 기능</h1><p class="text-secondary mb-0">파트타임 근무 내역을 기록하고 정리하는 데 필요한 기본 기능입니다.</p></div>
-                <a class="btn btn-primary" href="/signup">시작하기</a>
-            </div>
-            <section class="border-top border-bottom py-4 mb-4">
-                <div class="row g-4">
-                    <div class="col-12 col-md-4"><h2 class="h5">알바 근무시간 계산</h2><p class="text-secondary mb-0">출근, 퇴근, 휴게 시간을 입력하면 월별 실근무 시간을 확인할 수 있습니다.</p></div>
-                    <div class="col-12 col-md-4"><h2 class="h5">파트타임 근무 기록</h2><p class="text-secondary mb-0">매장, 업무, 메모를 함께 남겨 나중에 급여 확인이나 근무 내역 전달에 활용할 수 있습니다.</p></div>
-                    <div class="col-12 col-md-4"><h2 class="h5">월별 근무시간 정리</h2><p class="text-secondary mb-0">이번 달과 지난달 기록을 빠르게 비교하고 필요한 기간만 선택해 조회합니다.</p></div>
-                    <div class="col-12 col-md-4"><h2 class="h5">알바 급여·주휴수당 계산</h2><p class="text-secondary mb-0">시급과 근무 기록으로 주휴수당을 포함한 월 예상 급여를 계산하고, 5인 이상 사업장이면 연장·야간·휴일 가산도 반영합니다.</p></div>
-                    <div class="col-12 col-md-4"><h2 class="h5">공휴일 근무 확인</h2><p class="text-secondary mb-0">공공데이터 특일 정보로 공휴일을 달력에 표시하고, 공휴일에 일한 날을 따로 모아 보여 줍니다.</p></div>
-                    <div class="col-12 col-md-4"><h2 class="h5">최저임금 비교</h2><p class="text-secondary mb-0">내 시급이 올해 최저임금과 전국 평균 시급에 비해 어느 정도인지 한눈에 확인합니다.</p></div>
-                </div>
-            </section>
-            <section class="row g-3 mb-4">%s</section>
-            %s',
-            $this->featureCards([
-                ['근무시간 입력', '근무일, 시작 시간, 종료 시간, 휴게 시간을 저장하고 나중에 수정할 수 있습니다.'],
-                ['기간별 조회', '이번 달, 지난달, 직접 지정한 기간의 근무 기록과 합계를 확인합니다.'],
-                ['AI 일괄 입력', '권한이 있는 사용자는 자유 형식 근무 메모를 서버 AI로 변환할 수 있습니다.'],
-                ['알림 발송', '저장한 근무 요약을 수동 또는 정기 발송 흐름으로 전달할 수 있습니다.'],
-                ['변경 이력', '근무 기록 수정과 삭제는 버전 및 감사 로그를 남기는 방향으로 관리합니다.'],
-                ['PWA 지원', '모바일에서 설치해 앱처럼 사용할 수 있도록 manifest와 service worker를 제공합니다.'],
-                ['출근 미터기', '출근 중에는 지금까지 번 돈과 경과 시간이 달리는 픽셀 말과 함께 실시간으로 올라가고, 전체화면으로 크게 볼 수 있습니다.'],
-                ['미터기 꾸미기', '테마 4종과 보일 요소를 골라 나만의 출근 미터기를 만들 수 있습니다.'],
-                ['외식 메뉴 환산', '번 돈을 김밥, 자장면, 삼계탕 같은 외식 메뉴 개수로 바꿔 보여 줍니다.'],
-                ['근무확인서', '기간별 근무 내역을 인쇄용 근무확인서나 CSV 파일로 내려받을 수 있습니다.'],
-            ]),
-            $this->calculatorLinks()
-        );
-    }
-
-    private function guidePage(): string
-    {
-        return
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">머함 사용 가이드</h1><p class="text-secondary mb-0">근무시간을 입력하고 월별로 정리하는 기본 흐름입니다.</p></div>
-                <a class="btn btn-primary" href="/signup">시작하기</a>
-            </div>
-            <section class="mb-4">
-                <p class="text-secondary mb-0">머함은 알바 근무시간 계산과 파트타임 근무 기록을 간단하게 만들기 위한 도구입니다. 근무가 끝날 때마다 기록하거나, 여러 날의 메모를 한 번에 정리해 월별 근무시간을 확인할 수 있습니다.</p>
-            </section>
-            <section class="border rounded-2 bg-white p-3">
-                <ol class="mb-0">
-                    <li class="mb-3"><strong>계정을 만듭니다.</strong><div class="text-secondary">개인 근무 기록은 로그인한 사용자 기준으로 분리됩니다.</div></li>
-                    <li class="mb-3"><strong>근무시간을 입력합니다.</strong><div class="text-secondary">근무일, 시작/종료 시간, 휴게 시간, 메모를 저장합니다.</div></li>
-                    <li class="mb-3"><strong>기간별로 조회합니다.</strong><div class="text-secondary">이번 달 또는 원하는 기간의 실근무 시간을 확인합니다. 공휴일은 달력에 따로 표시됩니다.</div></li>
-                    <li class="mb-3"><strong>시급을 입력해 예상 급여를 봅니다.</strong><div class="text-secondary">급여 설정에 시급을 넣으면 주휴수당과 가산수당을 반영한 예상 급여, 최저임금 비교를 함께 보여 줍니다.</div></li>
-                    <li><strong>필요한 방식으로 전달합니다.</strong><div class="text-secondary">정기 발송 설정을 사용하면 저장된 근무 요약을 메시지로 보낼 수 있습니다.</div></li>
-                </ol>
-            </section>' . $this->calculatorLinks();
-    }
-
-    private function faqPage(): string
-    {
-        return
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">머함 자주 묻는 질문</h1><p class="text-secondary mb-0">공개 서비스 사용 전에 확인할 수 있는 기본 안내입니다.</p></div>
-                <a class="btn btn-primary" href="/signup">시작하기</a>
-            </div>
-            <section class="accordion" id="faqList">
-                ' . $this->faqItem('faqOne', '누가 사용하면 좋나요?', '머함은 알바, 파트타임, 단기 근무처럼 매달 근무 시간이 달라지는 사람이 자신의 근무 내역을 정리할 때 적합합니다.', true) . '
-                ' . $this->faqItem('faqTwo', 'AI 기능은 누구나 사용할 수 있나요?', '기본값은 사용 불가입니다. 관리자가 사용자별로 AI 사용 여부와 일일 한도를 설정한 경우에만 사용할 수 있습니다.', false) . '
-                ' . $this->faqItem('faqThree', '브라우저에 API Key를 입력해야 하나요?', '아니요. 운영 기능은 서버에 설정된 API Key를 사용하고, 사용자별 권한과 횟수 제한을 적용합니다.', false) . '
-                ' . $this->faqItem('faqFour', '근무 기록은 공개되나요?', '아니요. 근무 기록과 알림 설정은 로그인 후 본인 계정 기준으로 접근합니다.', false) . '
-                ' . $this->faqItem('faqFive', '주휴수당도 계산되나요?', '네. 급여 설정에 시급을 입력하면 한 주에 15시간 이상 일한 주의 주휴수당을 포함해 예상 급여를 계산합니다. 실제 지급액은 근로계약과 사업장 사정에 따라 다를 수 있습니다.', false) . '
-                ' . $this->faqItem('faqSix', '공휴일에 일하면 가산수당이 붙나요?', '5인 이상 사업장으로 설정하면 일요일과 관공서 공휴일 근무를 휴일근로로 보고 가산을 반영합니다. 공휴일은 공공데이터 특일 정보로 자동 반영됩니다.', false) . '
-                ' . $this->faqItem('faqSeven', '출근 미터기는 무엇인가요?', '출근 버튼을 누르면 택시 미터기처럼 지금까지 번 돈이 실시간으로 올라가는 화면입니다. 테마와 보일 요소를 꾸밀 수 있고 전체화면으로도 볼 수 있습니다.', false) . '
-            </section>' . $this->calculatorLinks();
-    }
-
-    /**
-     * 공개 페이지 하단에 붙이는 무료 계산기 안내(계산기 페이지로 내부 링크를 모은다).
-     */
-    private function calculatorLinks(): string
-    {
-        return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mt-4"><h2 class="h5 mb-3">가입 없이 쓰는 무료 계산기</h2><div class="row g-3">
-                <div class="col-12 col-md-6"><a class="d-block border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s"><div class="fw-semibold mb-1">주휴수당 계산기 &gt;</div><div class="text-secondary small">시급과 한 주 근무시간으로 주휴수당과 한 달 예상 금액을 계산합니다.</div></a></div>
-                <div class="col-12 col-md-6"><a class="d-block border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s"><div class="fw-semibold mb-1">알바 월급 계산기 &gt;</div><div class="text-secondary small">주휴수당 포함 월급과 3.3%%·4대보험 공제 후 실수령액을 계산합니다.</div></a></div>
-            </div></section>',
-            WeeklyHolidayPayView::PATH,
-            MonthlyPayView::PATH
-        );
-    }
-
     /**
      * @param array<int, array<string, mixed>> $inquiries
      * @param array<int, array<int, array<string, mixed>>> $messagesByInquiry
@@ -1800,9 +1701,8 @@ final class WebController
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">문의하기</h1><p class="text-secondary mb-0">오류, 개선 요청, 사용 중 불편한 점을 보내주세요.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
             </div>
-            <section class="border rounded-2 bg-white p-3 mb-3">
+            <section class="panel p-3 mb-3">
                 <form class="row g-3" method="post" action="/support" enctype="multipart/form-data">
                     %s
                     <div class="col-12">
@@ -1821,7 +1721,7 @@ final class WebController
                     <div class="col-12"><button class="btn btn-primary" type="submit">문의 보내기</button></div>
                 </form>
             </section>
-            <section class="border rounded-2 bg-white">
+            <section class="panel">
                 <div class="p-3 border-bottom">
                     <h2 class="h5 mb-1">내 문의 내역</h2>
                     <p class="text-secondary mb-0">답변이 등록되면 이 화면에서 확인할 수 있습니다.</p>
@@ -1983,7 +1883,7 @@ final class WebController
                 <h1 class="h3 mb-1">개인정보처리방침</h1>
                 <p class="text-secondary mb-0">머함은 근무시간 관리에 필요한 최소한의 정보를 사용합니다.</p>
             </div>
-            <section class="border rounded-2 bg-white p-3">
+            <section class="panel p-3">
                 <h2 class="h5">수집하는 정보</h2>
                 <p class="text-secondary">회원가입과 로그인에 필요한 이메일, 이름, 비밀번호 해시를 저장합니다. 사용자가 입력한 근무일, 시작/종료 시간, 휴게 시간, 메모, 알림 설정도 서비스 제공을 위해 저장됩니다.</p>
                 <h2 class="h5 mt-4">이용 목적</h2>
@@ -2002,7 +1902,7 @@ final class WebController
                 <h1 class="h3 mb-1">이용약관</h1>
                 <p class="text-secondary mb-0">머함 이용 전 확인해야 할 기본 조건입니다.</p>
             </div>
-            <section class="border rounded-2 bg-white p-3">
+            <section class="panel p-3">
                 <h2 class="h5">서비스 목적</h2>
                 <p class="text-secondary">머함은 사용자가 알바와 파트타임 근무시간을 기록하고 월별 내역을 정리할 수 있도록 돕는 웹앱입니다.</p>
                 <h2 class="h5 mt-4">사용자 책임</h2>
@@ -2015,187 +1915,15 @@ final class WebController
     }
 
     /**
-     * @param array<int, array{0: string, 1: string, 2?: string}> $items
-     */
-    private function featureCards(array $items): string
-    {
-        $html = '';
-
-        foreach ($items as $item) {
-            [$title, $description] = $item;
-            $href = isset($item[2]) && is_string($item[2]) ? $item[2] : null;
-
-            if ($href !== null) {
-                $html .= sprintf(
-                    '<div class="col-12 col-md-6 col-lg-3"><a class="border rounded-2 bg-white p-3 h-100 d-flex flex-column text-decoration-none text-body" href="%s"><div class="d-flex justify-content-between align-items-start gap-3 mb-2"><h2 class="h6 mb-0">%s</h2><span class="text-primary fw-semibold" aria-hidden="true">&gt;</span></div><p class="text-secondary mb-0">%s</p></a></div>',
-                    $this->h($href),
-                    $this->h($title),
-                    $this->h($description)
-                );
-                continue;
-            }
-
-            $html .= sprintf(
-                '<div class="col-12 col-md-6 col-lg-3"><div class="border rounded-2 bg-white p-3 h-100"><h2 class="h6 mb-2">%s</h2><p class="text-secondary mb-0">%s</p></div></div>',
-                $this->h($title),
-                $this->h($description)
-            );
-        }
-
-        return $html;
-    }
-
-    private function featureEntryPath(string $targetPath): string
-    {
-        if ($this->hasSessionCookie() && SessionService::userId() !== null) {
-            return $targetPath;
-        }
-
-        return '/login?returnTo=' . rawurlencode($targetPath);
-    }
-
-    private function faqItem(string $id, string $question, string $answer, bool $open): string
-    {
-        return sprintf(
-            '<div class="accordion-item">
-                <h2 class="accordion-header"><button class="accordion-button%s" type="button" data-bs-toggle="collapse" data-bs-target="#%s" aria-expanded="%s" aria-controls="%s">%s</button></h2>
-                <div id="%s" class="accordion-collapse collapse%s" data-bs-parent="#faqList"><div class="accordion-body text-secondary">%s</div></div>
-            </div>',
-            $open ? '' : ' collapsed',
-            $this->h($id),
-            $open ? 'true' : 'false',
-            $this->h($id),
-            $this->h($question),
-            $this->h($id),
-            $open ? ' show' : '',
-            $this->h($answer)
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $user
-     * @param array<int, array<string, mixed>> $entries
-     * @param array<string, mixed> $summary
-     * @param array<string, mixed>|null $notificationSetting
-     */
-    private function workEntriesHomePage(array $user, array $entries, array $summary, ?array $notificationSetting, string $topPanels, string $payrollPanel): string
-    {
-        $adminAction = ($user['role'] ?? '') === 'admin'
-            ? '<a class="btn btn-outline-primary" href="/admin/ai-users">AI 사용자 관리</a><a class="btn btn-outline-primary" href="/admin/support-inquiries">문의 관리</a>'
-            : '';
-
-        return sprintf(
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">근무 기록</h1><p class="text-secondary mb-0">%s · %s</p></div>
-                <div class="d-flex gap-2 flex-wrap">%s<form method="post" action="/logout">%s<button class="btn btn-outline-secondary" type="submit">로그아웃</button></form></div>
-            </div>
-            %s
-            <section class="row g-3 mb-3">
-                %s
-            </section>
-            %s
-            <section class="border rounded-2 bg-white p-3 mb-3">
-                <div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
-                    <div><h2 class="h5 mb-1">빠른 작업</h2><p class="text-secondary mb-0">자주 쓰는 근무시간 관리 기능입니다.</p></div>
-                    <a class="btn btn-sm btn-outline-secondary" href="/work-entries/search">이번 달 전체 보기</a>
-                </div>
-                <div class="row g-3">
-                    %s
-                </div>
-            </section>
-            <section class="border rounded-2 bg-white">
-                <div class="d-flex justify-content-between align-items-center gap-3 p-3 border-bottom flex-wrap">
-                    <h2 class="h5 mb-0">최근 근무 기록</h2>
-                    <a class="btn btn-sm btn-outline-primary" href="/work-entries/search">전체 조회</a>
-                </div>
-                %s
-            </section>',
-            $this->h((string)$user['name']),
-            $this->h((string)$user['email']),
-            $adminAction,
-            CsrfService::input(),
-            $topPanels,
-            $this->dashboardSummaryCards($summary, $notificationSetting),
-            $payrollPanel,
-            $this->quickActionCards(),
-            $this->entriesTable($entries, '/work-entries')
-        );
-    }
-
-    /**
-     * @param array<string, mixed> $summary
-     * @param array<string, mixed>|null $notificationSetting
-     */
-    private function dashboardSummaryCards(array $summary, ?array $notificationSetting): string
-    {
-        $cards = [
-            ['이번 달 실근무', $this->formatMinutes((int)($summary['work_minutes'] ?? 0)), '저장된 근무시간 기준'],
-            ['근무일', (string)(int)($summary['total_work_days'] ?? 0) . '일', '이번 달 출근한 날짜'],
-            ['기록 수', (string)(int)($summary['total_entries'] ?? 0) . '건', '활성 근무 기록'],
-            ['정기 발송', $this->notificationSettingStatus($notificationSetting), '요약 메시지 설정'],
-        ];
-        $html = '';
-
-        foreach ($cards as [$label, $value, $help]) {
-            $html .= sprintf(
-                '<div class="col-6 col-lg-3">
-                    <div class="border rounded-2 bg-white p-3 h-100">
-                        <div class="text-secondary small mb-1">%s</div>
-                        <div class="fs-4 fw-semibold">%s</div>
-                        <div class="text-secondary small mt-1">%s</div>
-                    </div>
-                </div>',
-                $this->h($label),
-                $this->h($value),
-                $this->h($help)
-            );
-        }
-
-        return $html;
-    }
-
-    /**
      * @param array<string, mixed>|null $notificationSetting
      */
     private function notificationSettingStatus(?array $notificationSetting): string
     {
-        if ($notificationSetting === null) {
-            return '미설정';
+        if ($notificationSetting === null || (int)($notificationSetting['is_active'] ?? 0) !== 1) {
+            return '꺼짐';
         }
 
-        return (int)($notificationSetting['is_active'] ?? 0) === 1 ? '활성' : '비활성';
-    }
-
-    private function quickActionCards(): string
-    {
-        $actions = [
-            ['/work-entries/create', '근무시간 입력', '근무일, 시작·종료 시간, 휴게 시간을 저장합니다.'],
-            ['/work-entries/search', '근무시간 조회·복사', '원하는 기간의 합계와 공유용 근무요약을 확인합니다.'],
-            ['/work-entries/calendar', '근무 달력', '한 달 근무를 달력으로 보고 날짜를 눌러 바로 입력합니다.'],
-            ['/work-entries/import', '일괄 입력', '여러 줄의 근무 메모를 한 번에 기록으로 바꿉니다.'],
-            ['/notification-settings', '정기 발송 설정', '근무 요약을 텔레그램이나 디스코드로 보냅니다.'],
-        ];
-        $html = '';
-
-        foreach ($actions as [$href, $title, $description]) {
-            $html .= sprintf(
-                '<div class="col-12 col-md-4 col-lg">
-                    <a class="d-flex flex-column border rounded-2 p-3 h-100 text-decoration-none text-body" href="%s">
-                        <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
-                            <h3 class="h6 mb-0">%s</h3>
-                            <span class="text-primary fw-semibold" aria-hidden="true">&gt;</span>
-                        </div>
-                        <p class="text-secondary small mb-3">%s</p>
-                        <span class="btn btn-sm btn-outline-primary align-self-end mt-auto">열기</span>
-                    </a>
-                </div>',
-                $this->h($href),
-                $this->h($title),
-                $this->h($description)
-            );
-        }
-
-        return $html;
+        return sprintf('매월 %d일', (int)($notificationSetting['monthly_send_day'] ?? 1));
     }
 
     /**
@@ -2207,9 +1935,8 @@ final class WebController
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">AI 사용자 관리</h1><p class="text-secondary mb-0">사용자별 AI 권한과 계정 접속 상태를 관리합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
             </div>
-            <section class="border rounded-2 bg-white mb-3">
+            <section class="panel mb-3">
                 <div class="p-3 border-bottom">
                     <h2 class="h5 mb-1">사용자 권한과 접속</h2>
                     <p class="text-secondary mb-0">새 사용자는 기본적으로 AI 사용 불가, 일일 한도 0회입니다. 원치 않는 접속은 세션과 자동로그인을 함께 제거합니다.</p>
@@ -2222,7 +1949,7 @@ final class WebController
                 </div>
                 <div class="d-lg-none">%s</div>
             </section>
-            <section class="border rounded-2 bg-white">
+            <section class="panel">
                 <div class="p-3 border-bottom">
                     <h2 class="h5 mb-1">최근 AI 사용 로그</h2>
                     <p class="text-secondary mb-0">입력 원문은 저장하지 않고 SHA-256 해시와 결과만 기록합니다.</p>
@@ -2249,10 +1976,9 @@ final class WebController
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">문의 관리</h1><p class="text-secondary mb-0">사용자 문의를 확인하고 앱 내부 답변함으로 답변합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
             </div>
             %s
-            <section class="border rounded-2 bg-white">
+            <section class="panel">
                 <div class="d-flex justify-content-between align-items-start gap-3 p-3 border-bottom flex-wrap">
                     <div>
                         <h2 class="h5 mb-1">최근 문의</h2>
@@ -2281,7 +2007,7 @@ final class WebController
     private function supportRateLimitSettingsPanel(array $rateLimits): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
+            '<section class="panel p-3 mb-3">
                 <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                     <div>
                         <h2 class="h5 mb-1">문의 작성 제한</h2>
@@ -2626,10 +2352,10 @@ final class WebController
                         <span class="badge text-bg-secondary">%s</span>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-6"><div class="border rounded-2 p-2"><div class="text-secondary small">오늘</div><div class="fw-semibold">%d/%d회</div><div class="text-secondary small">남은 %d회</div></div></div>
-                        <div class="col-6"><div class="border rounded-2 p-2"><div class="text-secondary small">전체</div><div class="fw-semibold">%d회</div><div class="text-secondary small">최근 %s</div></div></div>
-                        <div class="col-6"><div class="border rounded-2 p-2"><div class="text-secondary small">세션</div><div class="fw-semibold">%d개</div></div></div>
-                        <div class="col-6"><div class="border rounded-2 p-2"><div class="text-secondary small">자동로그인</div><div class="fw-semibold">%d개</div></div></div>
+                        <div class="col-6"><div class="stat"><div class="text-secondary small">오늘</div><div class="fw-semibold">%d/%d회</div><div class="text-secondary small">남은 %d회</div></div></div>
+                        <div class="col-6"><div class="stat"><div class="text-secondary small">전체</div><div class="fw-semibold">%d회</div><div class="text-secondary small">최근 %s</div></div></div>
+                        <div class="col-6"><div class="stat"><div class="text-secondary small">세션</div><div class="fw-semibold">%d개</div></div></div>
+                        <div class="col-6"><div class="stat"><div class="text-secondary small">자동로그인</div><div class="fw-semibold">%d개</div></div></div>
                     </div>
                     <form class="d-grid gap-2" method="post" action="/admin/ai-users/%d">
                         %s
@@ -2726,14 +2452,13 @@ final class WebController
     {
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">근무시간 입력</h1><p class="text-secondary mb-0">근무일, 시작/종료 시간, 휴게 시간을 입력합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                <div><h1 class="h3 mb-1">근무시간 입력</h1><p class="text-secondary mb-0">출근 버튼을 누르지 못한 날의 근무를 직접 넣습니다.</p></div>
             </div>
-            <section class="border rounded-2 bg-white p-3">
+            <section class="panel p-3">
                 <form class="row g-3" method="post" action="/work-entries">
                     %s
                     %s
-                    <div class="col-12"><button class="btn btn-success" type="submit">저장</button></div>
+                    <div class="col-12"><button class="btn btn-primary" type="submit">저장</button></div>
                 </form>
             </section>',
             CsrfService::input(),
@@ -2746,72 +2471,59 @@ final class WebController
      */
     private function importWorkEntriesPage(array $aiStatus): string
     {
-        $aiUsable = (bool)($aiStatus['usable'] ?? false);
-        $aiHelp = $this->aiUsageHelp($aiStatus);
         $sample = "04/04 5:30 - 16:00\n04/05 14:00 - 16:30\n\n04/13 9:30 - 10:00 , 14:15 - 16:15";
 
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">근무시간 일괄 입력</h1><p class="text-secondary mb-0">정규 포맷은 빠르게 해석하고, 권한이 있는 사용자는 서버 AI로 애매한 텍스트를 변환합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                <div><h1 class="h3 mb-1">여러 날 한 번에 입력</h1><p class="text-secondary mb-0">적어 둔 근무시간을 붙여 넣으세요. 저장하기 전에 날짜별로 확인할 수 있습니다.</p></div>
             </div>
-            <section class="border rounded-2 bg-white p-3">
+            <section class="panel p-3">
                 <form class="row g-3" method="post" action="/work-entries/import/preview">
                     %s
                     <div class="col-12 col-md-4">
-                        <label class="form-label" for="baseYear">기준 연도</label>
+                        <label class="form-label" for="baseYear">연도</label>
                         <input class="form-control" id="baseYear" name="baseYear" inputmode="numeric" value="%s" required>
                     </div>
-                    <div class="col-12 col-md-4">
-                        <label class="form-label" for="parserMode">변환 방식</label>
-                        <select class="form-select" id="parserMode" name="parserMode">
-                            <option value="auto">정규 포맷 우선</option>
-                            <option value="pattern">정규 포맷만</option>
-                            <option value="ai"%s>AI로 변환</option>
-                        </select>
-                    </div>
-                    <div class="col-12 col-md-4">
-                        <label class="form-label">AI 사용 상태</label>
-                        <div class="form-control bg-light">%s</div>
-                    </div>
+                    %s
                     <div class="col-12">
-                        <label class="form-label" for="rawText">근무시간 텍스트</label>
-                        <textarea class="form-control font-monospace" id="rawText" name="rawText" rows="12" required placeholder="%s"></textarea>
+                        <label class="form-label" for="rawText">근무 메모</label>
+                        <textarea class="form-control font-monospace" id="rawText" name="rawText" rows="9" required placeholder="%s"></textarea>
+                        <div class="form-text">한 줄에 날짜 하나씩 적습니다. 하루에 두 번 일했다면 쉼표로 이어 적으세요.</div>
                     </div>
-                    <div class="col-12"><button class="btn btn-primary" type="submit">변환 미리보기</button></div>
+                    <div class="col-12"><button class="btn btn-primary" type="submit">저장 전 확인</button></div>
                 </form>
             </section>',
             CsrfService::input(),
             $this->h(date('Y')),
-            $aiUsable ? '' : ' disabled',
-            $this->h($aiHelp),
+            $this->importModeField($aiStatus),
             $this->h($sample)
         );
     }
 
     /**
+     * AI 사용이 허용된 계정에만 변환 방식을 고르게 하고, 나머지는 기본 방식으로 처리한다.
+     *
      * @param array<string, mixed> $aiStatus
      */
-    private function aiUsageHelp(array $aiStatus): string
+    private function importModeField(array $aiStatus): string
     {
-        if (!($aiStatus['configured'] ?? false)) {
-            return '서버 AI Key 미설정';
+        if (!($aiStatus['usable'] ?? false)) {
+            return '<input type="hidden" name="parserMode" value="auto">';
         }
 
-        if (!($aiStatus['enabled'] ?? false)) {
-            return 'AI 사용 불가';
-        }
-
-        $dailyLimit = (int)($aiStatus['dailyLimit'] ?? 0);
-        $usedToday = (int)($aiStatus['usedToday'] ?? 0);
-        $provider = (string)($aiStatus['provider'] ?? '');
-        $model = (string)($aiStatus['model'] ?? '');
-
-        if ($dailyLimit < 1) {
-            return 'AI 일일 한도 0회';
-        }
-
-        return sprintf('%s / %s · 오늘 %d/%d회 사용', $provider, $model, $usedToday, $dailyLimit);
+        return sprintf(
+            '<div class="col-12 col-md-8">
+                <label class="form-label" for="parserMode">읽는 방법</label>
+                <select class="form-select" id="parserMode" name="parserMode">
+                    <option value="auto">자동 (못 읽은 메모만 AI 사용)</option>
+                    <option value="pattern">AI 없이 읽기</option>
+                    <option value="ai">AI로 읽기</option>
+                </select>
+                <div class="form-text">오늘 AI를 %d번 중 %d번 썼습니다.</div>
+            </div>',
+            (int)($aiStatus['dailyLimit'] ?? 0),
+            (int)($aiStatus['usedToday'] ?? 0)
+        );
     }
 
     /**
@@ -2847,24 +2559,24 @@ final class WebController
 
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">일괄 입력 확인</h1><p class="text-secondary mb-0">%s 방식으로 %d건을 변환했습니다.</p></div>
+                <div><h1 class="h3 mb-1">저장 전 확인</h1><p class="text-secondary mb-0">%s%d건을 읽었습니다. 날짜와 시간이 맞는지 확인해 주세요.</p></div>
                 <a class="btn btn-outline-secondary" href="/work-entries/import">다시 입력</a>
             </div>
             <form method="post" action="/work-entries/import">
                 %s
                 %s
-                <section class="border rounded-2 bg-white mb-3">
+                <section class="panel mb-3">
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
-                            <thead><tr><th>근무일</th><th>시작</th><th>종료</th><th class="text-end">시간</th><th>메모</th></tr></thead>
+                            <thead><tr><th>근무일</th><th>시작</th><th>종료</th><th class="text-end">시간</th><th class="cell-wrap">메모</th></tr></thead>
                             <tbody>%s</tbody>
                         </table>
                     </div>
                 </section>
                 <div class="mb-3" style="max-width:320px">%s</div>
-                <button class="btn btn-success" type="submit">확인 후 일괄 저장</button>
+                <button class="btn btn-primary" type="submit">근무 기록으로 저장</button>
             </form>',
-            $this->h($source === 'ai' ? 'AI' : '정규 포맷'),
+            $source === 'ai' ? 'AI로 ' : '',
             count($entries),
             CsrfService::input(),
             $hidden,
@@ -2874,9 +2586,28 @@ final class WebController
     }
 
     /**
+     * 매일 발송을 실행시키는 외부 서버 연결 예시(관리자용).
+     */
+    private function webhookExampleSection(): string
+    {
+        $triggerDate = date('Y-m-d');
+        $payload = json_encode(['triggerDate' => $triggerDate, 'requestId' => 'scheduled-work-summary-' . $triggerDate], JSON_UNESCAPED_SLASHES);
+
+        return sprintf(
+            '<section class="panel p-3"><h2 class="h5 mb-1">발송 서버 연결 (관리자용)</h2><p class="text-secondary">외부 서버가 매일 이 주소를 호출해야 정기 발송이 실행됩니다.</p>
+                <pre class="bg-light rounded-2 p-3 mb-0 overflow-auto"><code>curl -X POST %s/api/webhooks/work-summary \\
+  -H "Content-Type: application/json" \\
+  -H "X-Webhook-Secret: ${WEBHOOK_SHARED_SECRET}" \\
+  -d \'%s\'</code></pre></section>',
+            $this->h(rtrim(Env::get('APP_URL', 'http://localhost:8000'), '/')),
+            $this->h($payload === false ? '{}' : $payload)
+        );
+    }
+
+    /**
      * @param array<string, mixed>|null $setting
      */
-    private function notificationSettingsPage(?array $setting): string
+    private function notificationSettingsPage(?array $setting, bool $isAdmin): string
     {
         $channel = (string)($setting['channel'] ?? 'telegram');
         $summaryPeriodType = (string)($setting['summary_period_type'] ?? 'previous_month');
@@ -2884,33 +2615,19 @@ final class WebController
         $customPeriodTo = (string)($setting['custom_period_to'] ?? date('Y-m-d'));
         $monthlySendDay = (int)($setting['monthly_send_day'] ?? (int)date('j'));
         $isActive = $setting === null || (int)$setting['is_active'] === 1;
-        $appUrl = rtrim(Env::get('APP_URL', 'http://localhost:8000'), '/');
-        $triggerDate = date('Y-m-d');
-        $examplePayload = json_encode(
-            [
-                'triggerDate' => $triggerDate,
-                'requestId' => 'scheduled-work-summary-' . $triggerDate,
-            ],
-            JSON_UNESCAPED_SLASHES
-        );
-
-        if ($examplePayload === false) {
-            $examplePayload = '{"triggerDate":"' . $triggerDate . '"}';
-        }
 
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">정기 발송 설정</h1><p class="text-secondary mb-0">외부 서버가 매일 웹훅을 호출하면 발송일이 맞는 설정만 근무 요약을 전송합니다.</p></div>
-                <a class="btn btn-outline-secondary" href="/work-entries">홈</a>
+                <div><h1 class="h3 mb-1">정기 발송</h1><p class="text-secondary mb-0">매월 정한 날에 근무 요약을 메신저로 보내 드립니다.</p></div>
             </div>
-            <section class="border rounded-2 bg-white p-3 mb-3">
+            <section class="panel p-3 mb-3">
                 <form class="row g-3" method="post" action="/notification-settings">
                     %s
                     <div class="col-12 col-md-4">
-                        <label class="form-label" for="channel">전송 채널</label>
+                        <label class="form-label" for="channel">받을 메신저</label>
                         <select class="form-select" id="channel" name="channel" data-notification-channel required>
-                            <option value="telegram"%s>Telegram</option>
-                            <option value="discord"%s>Discord</option>
+                            <option value="telegram"%s>텔레그램</option>
+                            <option value="discord"%s>디스코드</option>
                         </select>
                     </div>
                     <div class="col-12 col-md-4">
@@ -2920,13 +2637,13 @@ final class WebController
                     <div class="col-12 col-md-4 d-flex align-items-end">
                         <div class="form-check form-switch pb-2">
                             <input class="form-check-input" id="isActive" type="checkbox" name="isActive" value="1"%s>
-                            <label class="form-check-label" for="isActive">활성화</label>
+                            <label class="form-check-label" for="isActive">정기 발송 켜기</label>
                         </div>
                     </div>
                     <div class="col-12">
-                        <label class="form-label d-block">요약 기간 기준</label>
+                        <label class="form-label d-block">요약할 기간</label>
                         <div class="d-flex flex-wrap gap-2" data-summary-period-options>%s</div>
-                        <div class="form-text">외부 서버는 매일 실행 신호만 보내고, 실제 요약 기간은 선택한 기준으로 자동 계산합니다.</div>
+                        <div class="form-text">발송하는 날을 기준으로 이 기간의 근무를 모아 보냅니다.</div>
                     </div>
                     <div class="col-12 col-md-4%s" data-custom-period-panel>
                         <label class="form-label" for="customPeriodFrom">직접 지정 시작일</label>
@@ -2938,25 +2655,25 @@ final class WebController
                     </div>
                     <div class="col-12"><hr></div>
                     <div class="col-12 col-lg-6%s" data-channel-panel="telegram">
-                        <h2 class="h6 mb-3">Telegram</h2>
-                        <label class="form-label" for="telegramBotToken">Bot token</label>
+                        <h2 class="h6 mb-3">텔레그램 연결</h2>
+                        <label class="form-label" for="telegramBotToken">봇 토큰</label>
                         <input class="form-control mb-2" id="telegramBotToken" type="password" name="telegramBotToken" placeholder="%s"%s>
-                        <label class="form-label" for="telegramChatId">Chat ID</label>
+                        <label class="form-label" for="telegramChatId">채팅 ID</label>
                         <input class="form-control" id="telegramChatId" name="telegramChatId" placeholder="%s"%s>
                     </div>
                     <div class="col-12 col-lg-6%s" data-channel-panel="discord">
-                        <h2 class="h6 mb-3">Discord</h2>
-                        <label class="form-label" for="discordWebhookUrl">Webhook URL</label>
+                        <h2 class="h6 mb-3">디스코드 연결</h2>
+                        <label class="form-label" for="discordWebhookUrl">채널 웹후크 주소</label>
                         <input class="form-control" id="discordWebhookUrl" type="password" name="discordWebhookUrl" placeholder="%s"%s>
                     </div>
                     <div class="col-12"><button class="btn btn-primary" type="submit">설정 저장</button></div>
                 </form>
             </section>
-            <section class="border rounded-2 bg-white p-3 mb-3">
+            <section class="panel p-3 mb-3">
                 <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                     <div>
-                        <h2 class="h5 mb-1">수동 발송</h2>
-                        <p class="text-secondary mb-0">저장된 정기 발송 설정과 요약 기간 기준으로 지금 바로 메시지를 보냅니다. 사용자별 1시간 3회까지 가능합니다.</p>
+                        <h2 class="h5 mb-1">지금 보내 보기</h2>
+                        <p class="text-secondary mb-0">저장한 설정으로 바로 한 번 보냅니다. 1시간에 3번까지 보낼 수 있습니다.</p>
                     </div>
                     <form method="post" action="/notification-settings/send">
                         %s
@@ -2964,13 +2681,7 @@ final class WebController
                     </form>
                 </div>
             </section>
-            <section class="border rounded-2 bg-white p-3">
-                <h2 class="h5 mb-3">외부 서버 호출 예시</h2>
-                <pre class="bg-light border rounded-2 p-3 mb-0 overflow-auto"><code>curl -X POST %s/api/webhooks/work-summary \\
-  -H "Content-Type: application/json" \\
-  -H "X-Webhook-Secret: ${WEBHOOK_SHARED_SECRET}" \\
-  -d \'%s\'</code></pre>
-            </section>
+            %s
             <script>
             (() => {
                 const select = document.querySelector("[data-notification-channel]");
@@ -3020,16 +2731,15 @@ final class WebController
             $summaryPeriodType === 'custom' ? '' : ' d-none',
             $this->h($customPeriodTo),
             $channel === 'telegram' ? '' : ' d-none',
-            $this->h($this->secretPlaceholder($setting['telegram_bot_token'] ?? null, 'Bot token')),
+            $this->h($this->secretPlaceholder($setting['telegram_bot_token'] ?? null, '봇 토큰')),
             $this->requiredWhenEmpty($setting['telegram_bot_token'] ?? null),
-            $this->h($this->secretPlaceholder($setting['telegram_chat_id'] ?? null, 'Chat ID')),
+            $this->h($this->secretPlaceholder($setting['telegram_chat_id'] ?? null, '채팅 ID')),
             $this->requiredWhenEmpty($setting['telegram_chat_id'] ?? null),
             $channel === 'discord' ? '' : ' d-none',
-            $this->h($this->secretPlaceholder($setting['discord_webhook_url'] ?? null, 'Webhook URL')),
+            $this->h($this->secretPlaceholder($setting['discord_webhook_url'] ?? null, '웹후크 주소')),
             $this->requiredWhenEmpty($setting['discord_webhook_url'] ?? null),
             CsrfService::input(),
-            $this->h($appUrl),
-            $this->h($examplePayload)
+            $isAdmin ? $this->webhookExampleSection() : ''
         );
     }
 
@@ -3098,59 +2808,51 @@ final class WebController
         $returnTo = '/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
 
         return sprintf(
-            '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
-                <div><h1 class="h3 mb-1">근무시간 조회</h1><p class="text-secondary mb-0">%s ~ %s</p></div>
-                <div class="d-flex gap-2 flex-wrap">%s<a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
-            </div>
-            <section class="border rounded-2 bg-white p-3 mb-3">
-                <form class="row g-3 align-items-end" method="get" action="/work-entries/search">
-                    <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="from">시작일</label><input class="form-control" id="from" type="date" name="from" value="%s" required></div>
-                    <div class="col-12 col-sm-6 col-lg-3"><label class="form-label" for="to">종료일</label><input class="form-control" id="to" type="date" name="to" value="%s" required></div>
-                    %s
-                    <div class="col-12 col-sm-12 col-lg-2"><button class="btn btn-primary w-100" type="submit">조회</button></div>
-                    <div class="col-12 col-lg-4"><div class="btn-group w-100" role="group" aria-label="빠른 기간 선택">%s</div></div>
-                </form>
-            </section>
-            <div class="row g-3 mb-3">
-                %s
-            </div>
+            '<h1 class="h3 mb-3">근무시간 조회</h1>
             %s
-            %s
-            <section class="border rounded-2 bg-white">
-                %s
-            </section>
-            %s',
-            $this->h($from),
-            $this->h($to),
-            $this->exportLinks($from, $to),
-            $this->h($from),
-            $this->h($to),
-            $filterField,
-            $this->periodPresetLinks($from, $to),
-            $this->summaryCards($summary),
+            <section class="panel p-3 mb-3"><h2 class="h6 text-secondary mb-1">실제 근무시간</h2>%s%s</section>
+            <section class="panel overflow-hidden mb-3" aria-label="근무 기록">%s</section>
+            %s%s',
+            $this->searchFilterForm($from, $to, $filterField),
+            $this->workEntryListView->summary($summary),
+            $this->shareActions($from, $to, $shareSummaryText),
+            $this->workEntryListView->rows($entries, $returnTo),
             $payrollPanel,
-            $this->shareSummaryPanel($shareSummaryText),
-            $this->entriesTable($entries, $returnTo),
             $this->shareSummaryScript()
         );
     }
 
-    private function shareSummaryPanel(string $shareSummaryText): string
+    private function searchFilterForm(string $from, string $to, string $filterField): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
-                <div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
-                    <div>
-                        <h2 class="h5 mb-1">근무요약 복사</h2>
-                        <p class="text-secondary mb-0">웹훅 설정 없이 공유할 수 있는 근무요약입니다.</p>
-                    </div>
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <span class="small text-secondary" data-share-summary-status aria-live="polite"></span>
-                        <button class="btn btn-primary" type="button" data-share-summary-copy>요약 복사</button>
-                    </div>
-                </div>
-                <textarea class="form-control font-monospace small" rows="12" readonly data-share-summary-text>%s</textarea>
-            </section>',
+            '<form class="panel p-3 mb-3" method="get" action="/work-entries/search"><div class="row g-2 align-items-end">
+                <div class="col-12"><div class="btn-group w-100" role="group" aria-label="빠른 기간 선택">%s</div></div>
+                <div class="col-6 col-lg-3"><label class="form-label" for="from">시작일</label><input class="form-control" id="from" type="date" name="from" value="%s" required></div>
+                <div class="col-6 col-lg-3"><label class="form-label" for="to">종료일</label><input class="form-control" id="to" type="date" name="to" value="%s" required></div>
+                %s
+                <div class="col-12 col-lg"><button class="btn btn-primary w-100" type="submit">조회</button></div>
+            </div></form>',
+            $this->periodPresetLinks($from, $to),
+            $this->h($from),
+            $this->h($to),
+            $filterField
+        );
+    }
+
+    /**
+     * 조회한 기간을 보내는 방법: 요약 복사, 근무확인서 인쇄, CSV.
+     */
+    private function shareActions(string $from, string $to, string $shareSummaryText): string
+    {
+        return sprintf(
+            '<div class="d-flex flex-wrap gap-2 mt-3">
+                <button class="btn btn-primary" type="button" data-share-summary-copy>요약 복사</button>
+                <a class="btn btn-outline-primary" href="/work-entries/print?%1$s" target="_blank" rel="noopener">근무확인서 인쇄</a>
+                <a class="btn btn-outline-primary" href="/work-entries/export.csv?%1$s">CSV 내려받기</a>
+            </div>
+            <div class="small mt-2" data-share-summary-status aria-live="polite"></div>
+            <details class="mt-1" data-share-summary-details><summary class="small text-secondary">복사될 내용 보기</summary><textarea class="form-control small mt-2" rows="10" readonly aria-label="복사될 근무 요약" data-share-summary-text>%2$s</textarea></details>',
+            'from=' . rawurlencode($from) . '&amp;to=' . rawurlencode($to),
             $this->h($shareSummaryText)
         );
     }
@@ -3162,6 +2864,7 @@ final class WebController
             const button = document.querySelector("[data-share-summary-copy]");
             const textarea = document.querySelector("[data-share-summary-text]");
             const status = document.querySelector("[data-share-summary-status]");
+            const details = document.querySelector("[data-share-summary-details]");
             if (!button || !textarea) return;
 
             const setStatus = (message) => {
@@ -3170,7 +2873,7 @@ final class WebController
                 if (message !== "") {
                     window.setTimeout(() => {
                         status.textContent = "";
-                    }, 2200);
+                    }, 4000);
                 }
             };
 
@@ -3180,141 +2883,21 @@ final class WebController
                     if (navigator.clipboard && window.isSecureContext) {
                         await navigator.clipboard.writeText(text);
                     } else {
+                        if (details) details.open = true;
                         textarea.focus();
                         textarea.select();
                         document.execCommand("copy");
                     }
-                    setStatus("복사되었습니다.");
+                    setStatus("요약을 복사했습니다. 메신저에 붙여 넣어 보내세요.");
                 } catch (error) {
+                    if (details) details.open = true;
                     textarea.focus();
                     textarea.select();
-                    setStatus("직접 복사해 주세요.");
+                    setStatus("자동으로 복사하지 못했습니다. 아래 내용을 길게 눌러 복사해 주세요.");
                 }
             });
         })();
         </script>';
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $entries
-     */
-    private function entriesTable(array $entries, string $returnTo): string
-    {
-        return sprintf(
-            '<div class="d-none d-md-block table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead><tr><th>근무일</th><th>시작</th><th>종료</th><th class="text-end">휴게</th><th class="text-end">실근무</th><th>메모</th><th class="text-end">버전</th><th class="text-end">작업</th></tr></thead>
-                    <tbody>%s</tbody>
-                </table>
-            </div>
-            <div class="d-md-none">%s</div>',
-            $this->entryRows($entries, $returnTo),
-            $this->entryCards($entries, $returnTo)
-        );
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $entries
-     */
-    private function entryRows(array $entries, string $returnTo): string
-    {
-        $rows = '';
-
-        foreach ($entries as $entry) {
-            $rows .= sprintf(
-                '<tr>
-                    <td>%s</td>
-                    <td>%s</td>
-                    <td>%s</td>
-                    <td class="text-end">%s</td>
-                    <td class="text-end">%s</td>
-                    <td>%s</td>
-                    <td class="text-end">%s</td>
-                    <td class="text-end">
-                        <a class="btn btn-sm btn-outline-secondary" href="/work-entries/%d/edit?returnTo=%s">수정</a>
-                        <form class="d-inline" method="post" action="/work-entries/%d/delete" onsubmit="return confirm(\'삭제하시겠습니까?\')">%s<input type="hidden" name="returnTo" value="%s"><button class="btn btn-sm btn-outline-danger" type="submit">삭제</button></form>
-                    </td>
-                </tr>',
-                $this->h((string)$entry['work_date']),
-                $this->h(substr((string)$entry['start_at'], 11, 5)),
-                $this->h(substr((string)$entry['end_at'], 11, 5)),
-                $this->h((string)$entry['break_minutes']),
-                $this->h($this->formatMinutes((int)$entry['work_minutes'])),
-                $this->h((string)($entry['memo'] ?? '')),
-                $this->h((string)$entry['version']),
-                (int)$entry['id'],
-                rawurlencode($returnTo),
-                (int)$entry['id'],
-                CsrfService::input(),
-                $this->h($returnTo)
-            );
-        }
-
-        if ($rows === '') {
-            return '<tr><td class="text-center text-secondary py-4" colspan="8">조회된 근무 기록이 없습니다.</td></tr>';
-        }
-
-        return $rows;
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $entries
-     */
-    private function entryCards(array $entries, string $returnTo): string
-    {
-        if ($entries === []) {
-            return '<div class="text-center text-secondary py-4">조회된 근무 기록이 없습니다.</div>';
-        }
-
-        $cards = '<div class="list-group list-group-flush">';
-
-        foreach ($entries as $entry) {
-            $cards .= sprintf(
-                '<div class="list-group-item p-3">
-                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <div>
-                            <div class="fw-semibold">%s</div>
-                            <div class="text-secondary small">%s ~ %s</div>
-                        </div>
-                        <div class="text-end">
-                            <div class="fw-semibold">%s</div>
-                            <div class="text-secondary small">휴게 %s분</div>
-                        </div>
-                    </div>
-                    %s
-                    <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
-                        <span class="text-secondary small">버전 %s</span>
-                        <div class="d-flex gap-2">
-                            <a class="btn btn-sm btn-outline-secondary" href="/work-entries/%d/edit?returnTo=%s">수정</a>
-                            <form method="post" action="/work-entries/%d/delete" onsubmit="return confirm(\'삭제하시겠습니까?\')">%s<input type="hidden" name="returnTo" value="%s"><button class="btn btn-sm btn-outline-danger" type="submit">삭제</button></form>
-                        </div>
-                    </div>
-                </div>',
-                $this->h((string)$entry['work_date']),
-                $this->h(substr((string)$entry['start_at'], 11, 5)),
-                $this->h(substr((string)$entry['end_at'], 11, 5)),
-                $this->h($this->formatMinutes((int)$entry['work_minutes'])),
-                $this->h((string)$entry['break_minutes']),
-                $this->entryMemoBlock($entry['memo'] ?? null),
-                $this->h((string)$entry['version']),
-                (int)$entry['id'],
-                rawurlencode($returnTo),
-                (int)$entry['id'],
-                CsrfService::input(),
-                $this->h($returnTo)
-            );
-        }
-
-        return $cards . '</div>';
-    }
-
-    private function entryMemoBlock(mixed $memo): string
-    {
-        if (!is_string($memo) || trim($memo) === '') {
-            return '';
-        }
-
-        return sprintf('<div class="text-secondary small text-break">%s</div>', $this->h($memo));
     }
 
     /**
@@ -3469,16 +3052,6 @@ HTML;
         return sprintf('%02d:%02d', (int)$hour, (int)$minute);
     }
 
-    private function exportLinks(string $from, string $to): string
-    {
-        $query = 'from=' . rawurlencode($from) . '&amp;to=' . rawurlencode($to);
-
-        return sprintf(
-            '<a class="btn btn-outline-primary" href="/work-entries/export.csv?%1$s">CSV 내려받기</a><a class="btn btn-outline-primary" href="/work-entries/print?%1$s" target="_blank" rel="noopener">근무확인서 인쇄</a>',
-            $query
-        );
-    }
-
     /**
      * 조회 화면의 빠른 기간 버튼. 현재 조회 기간과 같은 버튼은 강조한다.
      */
@@ -3517,9 +3090,9 @@ HTML;
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">근무 기록 수정</h1><p class="text-secondary mb-0">%s</p></div>
-                <a class="btn btn-outline-secondary" href="%s">목록</a>
+                <a class="btn btn-outline-secondary" href="%s">목록으로</a>
             </div>
-            <form class="border rounded-2 bg-white p-3 row g-3" method="post" action="/work-entries/%d/edit">
+            <form class="panel p-3" method="post" action="/work-entries/%d/edit"><div class="row g-3">
                 %s
                 <input type="hidden" name="returnTo" value="%s">
                 <div class="col-12">%s</div>
@@ -3528,9 +3101,9 @@ HTML;
                 <div class="col-12 col-md-3">%s</div>
                 <div class="col-12 col-md-3">%s</div>
                 <div class="col-12"><label class="form-label" for="memo">메모</label><input class="form-control" id="memo" name="memo" value="%s" maxlength="2000"></div>
-                <div class="col-12"><button class="btn btn-primary" type="submit">수정</button></div>
-            </form>',
-            $this->h($date),
+                <div class="col-12"><button class="btn btn-primary" type="submit">저장</button></div>
+            </div></form>%s',
+            $this->h($this->workEntryListView->title($entry)),
             $this->h($returnTo),
             (int)$entry['id'],
             CsrfService::input(),
@@ -3540,33 +3113,9 @@ HTML;
             $this->timeSelectGroup('시작', 'start', $startHour, $this->normalizedFiveMinute($startMinute)),
             $this->timeSelectGroup('종료', 'end', $endHour, $this->normalizedFiveMinute($endMinute)),
             $this->breakField((int)$entry['break_minutes'], $breakRulesJson, false),
-            $this->h((string)($entry['memo'] ?? ''))
+            $this->h((string)($entry['memo'] ?? '')),
+            $this->workEntryListView->deleteForm($entry, $returnTo, CsrfService::input())
         );
-    }
-
-    /**
-     * @param array<string, mixed> $summary
-     */
-    private function summaryCards(array $summary): string
-    {
-        $items = [
-            ['근무일', (string)$summary['total_work_days'] . '일'],
-            ['기록', (string)$summary['total_entries'] . '건'],
-            ['전체', $this->formatMinutes((int)$summary['gross_minutes'])],
-            ['휴게', $this->formatMinutes((int)$summary['break_minutes'])],
-            ['실근무', $this->formatMinutes((int)$summary['work_minutes'])],
-        ];
-        $html = '';
-
-        foreach ($items as [$label, $value]) {
-            $html .= sprintf(
-                '<div class="col-6 col-lg"><div class="border rounded-2 bg-white p-3 h-100"><div class="text-secondary small">%s</div><div class="fs-5 fw-semibold">%s</div></div></div>',
-                $this->h($label),
-                $this->h($value)
-            );
-        }
-
-        return $html;
     }
 
     /**
@@ -3713,7 +3262,7 @@ HTML;
                 $loginPath .= '?returnTo=' . rawurlencode($currentPath);
             }
 
-            $this->flash('danger', '로그인이 필요합니다.');
+            $this->flash('info', '로그인하면 보려던 화면으로 이어집니다.');
             $this->redirect($loginPath);
         }
     }
@@ -3731,7 +3280,7 @@ HTML;
                 $this->redirect('/work-entries');
             }
 
-            $this->flash('danger', '로그인이 필요합니다.');
+            $this->flash('info', '로그인하면 보려던 화면으로 이어집니다.');
             $this->redirect('/login');
         }
     }
@@ -3784,6 +3333,8 @@ HTML;
             '/payroll-settings',
             '/workplaces',
             '/support',
+            '/meter-settings',
+            MoreMenuView::PATH,
         ];
 
         foreach ($allowed as $prefix) {
@@ -3933,7 +3484,7 @@ HTML;
             );
         }
 
-        $fullTitle = ($meta['fullTitle'] ?? ($title . ' · 근무시간 관리'));
+        $fullTitle = ($meta['fullTitle'] ?? ($title . ' | 머함'));
         $description = $meta['description'] ?? '근무시간 입력, 조회, 기간별 정리를 위한 웹앱입니다.';
         $keywords = $meta['keywords'] ?? '';
         $robots = $meta['robots'] ?? 'noindex,nofollow';
@@ -3941,20 +3492,9 @@ HTML;
         $ogImage = $this->absoluteUrl(self::OG_IMAGE['path']);
         $isLoggedIn = $hasSession && SessionService::userId() !== null;
         $supportUnreadCount = $isLoggedIn ? $this->supportUnreadAnswerCount() : 0;
-        $supportBadge = $supportUnreadCount > 0
-            ? sprintf(' <span class="badge text-bg-danger">%d</span>', $supportUnreadCount)
-            : '';
-        $navAction = $isLoggedIn
-            ? '<a class="btn btn-sm btn-primary" href="/work-entries">🏠 홈</a>'
-            : '<a class="btn btn-sm btn-primary" href="/login">로그인</a>';
-        $internalLinks = $isLoggedIn
-            ? '<a class="btn btn-sm btn-outline-secondary" href="/support">문의' . $supportBadge . '</a><a class="btn btn-sm btn-outline-secondary" href="/health">상태</a><a class="btn btn-sm btn-outline-secondary" href="/index.html">AI 파서</a>'
-            : '';
-        $publicLinks = '<a class="btn btn-sm btn-outline-secondary" href="/features">기능</a><a class="btn btn-sm btn-outline-secondary" href="/guide">가이드</a><a class="btn btn-sm btn-outline-secondary" href="/faq">FAQ</a><a class="btn btn-sm btn-outline-secondary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a><a class="btn btn-sm btn-outline-secondary" href="' . MonthlyPayView::PATH . '">월급 계산기</a>';
-        $mobileActionBar = $isLoggedIn && $this->showMobileActionBar($this->currentPath())
-            ? $this->mobileActionBar()
-            : '';
-        $bodyClass = $mobileActionBar !== '' ? ' class="has-mobile-actions"' : '';
+        $path = $this->currentPath();
+        $nav = $isLoggedIn ? $this->appLayoutView->appNav($path, $supportUnreadCount, CsrfService::input()) : $this->appLayoutView->publicNav($path);
+        $tabBar = $isLoggedIn ? $this->appLayoutView->tabBar($path, $supportUnreadCount) : '';
 
         http_response_code((int)($meta['status'] ?? 200));
         $this->securityHeaders();
@@ -3991,11 +3531,10 @@ HTML;
         echo $meta['structuredData'] ?? '';
         echo $this->googleAnalyticsSnippet($title);
         echo '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">';
-        echo '<style>html{min-height:100%}body{background:#f6f7f9;min-height:100vh;display:flex;flex-direction:column}main{flex:1 0 auto}.navbar{border-bottom:1px solid #dee2e6}.container-narrow{max-width:1120px}.table th,.table td{white-space:nowrap}.table td:nth-child(6){white-space:normal;min-width:160px}.display-5{letter-spacing:0}.lead{line-height:1.65}.site-footer{border-top:1px solid #dee2e6;background:#fff;flex-shrink:0}.mobile-action-bar{display:none}@media(max-width:767.98px){.has-mobile-actions{padding-bottom:50px}.mobile-action-bar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:1030;background:#fff;border-top:1px solid #dee2e6;padding:4px 10px calc(2px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px rgba(15,23,42,.08)}.mobile-action-bar .btn{display:flex;align-items:center;justify-content:center;height:40px;min-height:40px;padding-top:0;padding-bottom:0;line-height:1;font-size:.82rem}}@media(max-width:575.98px){.container-narrow{padding-left:14px;padding-right:14px}.table th,.table td{font-size:.875rem}}</style>';
-        echo '</head><body' . $bodyClass . '><nav class="navbar bg-white"><div class="container container-narrow"><a class="navbar-brand fw-semibold" href="/">머함</a><div class="d-flex gap-2 flex-wrap">' . $publicLinks . $internalLinks . $navAction . '</div></div></nav>';
+        echo $this->appLayoutView->stylesheets(dirname(__DIR__, 2));
+        echo '</head><body' . ($isLoggedIn ? ' class="has-tab-bar"' : '') . '>' . $nav;
         echo '<main class="container container-narrow py-4">' . $flashHtml . $body . '</main>';
-        echo $this->footerHtml();
-        echo $mobileActionBar;
+        echo $this->appLayoutView->footer() . $tabBar;
         echo '<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>';
         echo '<script>if ("serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js?v=3"); }); }</script>';
         echo '</body></html>';
@@ -4023,7 +3562,7 @@ HTML;
 
         $encodedId = rawurlencode($measurementId);
         $pagePathJson = json_encode($path, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $pageTitleJson = json_encode($title . ' · 근무시간 관리', JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $pageTitleJson = json_encode($title . ' | 머함', JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         if ($pagePathJson === false || $pageTitleJson === false) {
             return '';
@@ -4073,58 +3612,6 @@ HTML;
         return '<script type="application/ld+json">' . $json . '</script>';
     }
 
-    private function footerHtml(): string
-    {
-        return '<footer class="site-footer py-4">
-            <div class="container container-narrow d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                <div class="text-secondary small">머함 · 알바·파트타임 근무시간 관리</div>
-                <nav class="d-flex gap-3 flex-wrap small" aria-label="하단 링크">
-                    <a class="link-secondary text-decoration-none" href="/features">기능</a>
-                    <a class="link-secondary text-decoration-none" href="/guide">가이드</a>
-                    <a class="link-secondary text-decoration-none" href="/faq">FAQ</a>
-                    <a class="link-secondary text-decoration-none" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>
-                    <a class="link-secondary text-decoration-none" href="' . MonthlyPayView::PATH . '">알바 월급 계산기</a>
-                    <a class="link-secondary text-decoration-none" href="/support">문의하기</a>
-                    <a class="link-secondary text-decoration-none" href="/privacy">개인정보처리방침</a>
-                    <a class="link-secondary text-decoration-none" href="/terms">이용약관</a>
-                </nav>
-            </div>
-        </footer>';
-    }
-
-    private function showMobileActionBar(string $path): bool
-    {
-        foreach (['/work-entries', '/notification-settings', '/payroll-settings', '/workplaces', '/support', '/admin'] as $prefix) {
-            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function mobileActionBar(): string
-    {
-        $items = [
-            ['/work-entries/create', '입력'],
-            ['/work-entries/search', '조회'],
-            ['/work-entries/calendar', '달력'],
-            ['/work-entries/import', '일괄'],
-            ['/notification-settings', '설정'],
-        ];
-        $html = '<nav class="mobile-action-bar" aria-label="빠른 작업"><div class="container container-narrow"><div class="row g-2">';
-
-        foreach ($items as [$href, $label]) {
-            $html .= sprintf(
-                '<div class="col"><a class="btn btn-outline-primary w-100 px-1" href="%s">%s</a></div>',
-                $this->h($href),
-                $this->h($label)
-            );
-        }
-
-        return $html . '</div></div></nav>';
-    }
-
     private function flash(string $type, string $message): void
     {
         SessionService::start();
@@ -4147,7 +3634,7 @@ HTML;
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: same-origin');
         header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data:; font-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 
         if (Env::get('APP_ENV') === 'production') {
             header('Strict-Transport-Security: max-age=31536000; includeSubDomains');

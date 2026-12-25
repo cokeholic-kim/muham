@@ -77,6 +77,10 @@ require_once __DIR__ . '/app/Services/WorkClockService.php';
 require_once __DIR__ . '/app/Views/WorkClockView.php';
 require_once __DIR__ . '/app/Views/WorkCalendarView.php';
 require_once __DIR__ . '/app/Views/WorkEntryExportView.php';
+require_once __DIR__ . '/app/Views/AppLayoutView.php';
+require_once __DIR__ . '/app/Views/MoreMenuView.php';
+require_once __DIR__ . '/app/Views/WorkEntryListView.php';
+require_once __DIR__ . '/app/Views/PublicPageView.php';
 require_once __DIR__ . '/app/Middleware/AuthMiddleware.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/WebhookController.php';
@@ -137,6 +141,10 @@ use App\Views\WorkClockView;
 use App\Views\WorkplaceView;
 use App\Views\WorkCalendarView;
 use App\Views\WorkEntryExportView;
+use App\Views\AppLayoutView;
+use App\Views\MoreMenuView;
+use App\Views\WorkEntryListView;
+use App\Views\PublicPageView;
 
 Env::load(__DIR__ . '/.env');
 date_default_timezone_set(Env::get('APP_TIMEZONE', 'Asia/Seoul'));
@@ -419,7 +427,11 @@ $webController = new WebController(
     $weeklyHolidayPayCalculator,
     new WeeklyHolidayPayView(),
     new MonthlyPayCalculator($weeklyHolidayPayCalculator),
-    new MonthlyPayView()
+    new MonthlyPayView(),
+    new AppLayoutView(),
+    new MoreMenuView(),
+    new WorkEntryListView(),
+    new PublicPageView()
 );
 
 $rememberMeService->attemptAutoLogin($authService, $auditLogService, $requestContext);
@@ -598,6 +610,10 @@ if ($path === '/meter-settings' && $method === 'POST') {
 
 if ($path === '/work-clock/cancel' && $method === 'POST') {
     $webController->cancelClockIn($_POST);
+}
+
+if ($path === MoreMenuView::PATH && $routeMethod === 'GET') {
+    $webController->moreMenu();
 }
 
 if ($path === '/work-entries' && $routeMethod === 'GET') {

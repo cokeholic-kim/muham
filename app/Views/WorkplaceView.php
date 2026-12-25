@@ -23,9 +23,9 @@ final class WorkplaceView
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-4 flex-wrap">
                 <div><h1 class="h3 mb-1">근무지 관리</h1><p class="text-secondary mb-0">여러 곳에서 일하면 근무지를 나눠 기록하고, 근무지마다 시급과 공제 방식을 따로 정합니다.</p></div>
-                <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/payroll-settings">급여 설정</a><a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
+                <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/payroll-settings">급여 설정</a></div>
             </div>
-            <section class="border rounded-2 bg-white p-3 mb-3"><ul class="list-group mb-3">%s</ul>%s</section>',
+            <section class="panel p-3 mb-3"><ul class="list-unstyled pay-places mb-4">%s</ul>%s</section>',
             $rows,
             $this->createForm($csrfInput)
         );
@@ -61,7 +61,7 @@ final class WorkplaceView
         ) : '';
 
         return sprintf(
-            '<li class="list-group-item">
+            '<li>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <form class="d-flex flex-grow-1 gap-2" method="post" action="%1$s/%2$d/rename">%3$s
                         <input class="form-control form-control-sm" name="name" value="%4$s" maxlength="60" aria-label="근무지 이름" required>
@@ -86,7 +86,7 @@ final class WorkplaceView
                 <div class="col-8 col-md-6"><label class="form-label" for="newWorkplaceName">새 근무지</label><input class="form-control" id="newWorkplaceName" name="name" maxlength="60" placeholder="예: 편의점, 카페" required></div>
                 <div class="col-4 col-md-2"><button class="btn btn-primary w-100" type="submit">추가</button></div>
             </form>
-            <p class="small text-secondary mt-3 mb-0">근무 기록이 있는 근무지는 삭제할 수 없습니다. 기본 근무지는 근무지를 고르지 않고 저장한 기록(일괄 입력 등)이 들어가는 곳입니다.</p>',
+            <p class="small text-secondary mt-3 mb-0">근무 기록이 있는 근무지는 삭제할 수 없습니다. 근무지를 고르지 않고 저장한 기록은 기본 근무지에 들어갑니다.</p>',
             self::BASE_PATH,
             $csrfInput
         );

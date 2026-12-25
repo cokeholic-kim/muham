@@ -38,15 +38,15 @@ final class PayrollView
         $estimates = array_values(array_filter(array_column($items, 'estimate')));
 
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3" aria-label="%1$s">
+            '<section class="panel p-3 mb-3" aria-label="%1$s">
                 %2$s%3$s
-                <div class="row g-3 mb-2">%4$s</div>%6$s
-                <div class="list-group mt-3">%5$s</div>
+                %4$s%6$s
+                <div class="pay-places mt-3">%5$s</div>
             </section>',
             $this->h($title),
-            $this->panelHeader($title, sprintf('근무지 %d곳 합계 · 저장된 근무 기록 기준 추정치', count($items)), '급여 설정', 'btn-outline-secondary', self::SETTINGS_PATH),
+            $this->panelHeader($title, sprintf('근무지 %d곳을 합친 예상 실수령액', count($items)), '급여 설정', 'btn-outline-secondary', self::SETTINGS_PATH),
             $this->belowMinimumAlert($items),
-            $this->totalCards($this->sumOf($estimates, 'grossPay'), $this->sumOf($estimates, 'totalDeduction'), $this->sumOf($estimates, 'netPay')),
+            $this->totals($this->sumOf($estimates, 'grossPay'), $this->sumOf($estimates, 'totalDeduction'), $this->sumOf($estimates, 'netPay')),
             implode('', array_map(fn (array $item): string => $this->workplaceDetail($item['workplace'], $item['estimate']), $items)),
             $this->foodLine($this->sumOf($estimates, 'netPay'), $foodPrices)
         );
@@ -62,15 +62,15 @@ final class PayrollView
         }
 
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3" aria-label="%1$s">
+            '<section class="panel p-3 mb-3" aria-label="%1$s">
                 %2$s%3$s
-                <div class="row g-3 mb-2">%4$s</div>%6$s
+                %4$s%6$s
                 %5$s
             </section>',
             $this->h($title),
-            $this->panelHeader($title, sprintf('%s ~ %s · 저장된 근무 기록 기준 추정치', $estimate->from, $estimate->to), '급여 설정', 'btn-outline-secondary', $settingsPath),
+            $this->panelHeader($title, '세금과 보험을 뺀 예상 실수령액', '급여 설정', 'btn-outline-secondary', $settingsPath),
             $estimate->belowMinimumWage ? $this->minimumWageAlert() : '',
-            $this->totalCards($estimate->grossPay(), $estimate->totalDeduction(), $estimate->netPay()),
+            $this->totals($estimate->grossPay(), $estimate->totalDeduction(), $estimate->netPay()),
             $this->lineItemDetails($estimate),
             $this->foodLine($estimate->netPay(), $foodPrices)
         );
@@ -94,8 +94,8 @@ final class PayrollView
 
         return sprintf(
             '<div class="d-flex justify-content-between align-items-start gap-3 mb-3 flex-wrap">
-                <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">%s · 시급과 공제 방식을 저장하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
-                <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/workplaces">근무지 관리</a><a class="btn btn-outline-secondary" href="/work-entries">홈</a></div>
+                <div><h1 class="h3 mb-1">급여 설정</h1><p class="text-secondary mb-0">%s의 시급과 공제 방식을 정하면 근무 기록으로 예상 급여를 계산합니다.</p></div>
+                <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="/workplaces">근무지 관리</a></div>
             </div>
             %s%s%s%s%s
             <p class="small text-secondary mb-0">예상 급여는 저장된 근무 기록만으로 계산한 참고용 금액입니다. 가산수당은 일요일(주휴일)과 공휴일을 휴일로 보고 계산하며, 비과세 항목·보험료 상·하한 등은 반영되지 않아 실제 지급액과 다를 수 있습니다.</p>',
@@ -188,7 +188,7 @@ final class PayrollView
     private function emptyPanel(string $title, string $settingsPath): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
+            '<section class="panel p-3 mb-3">
                 %s
                 <p class="text-secondary mb-0">시급을 입력하면 근무 기록을 바탕으로 예상 급여를 보여 드립니다.</p>
             </section>',
@@ -225,7 +225,7 @@ final class PayrollView
         }
 
         return sprintf(
-            '<p class="small text-secondary mb-0">예상 실수령액이면 <strong class="text-body">%s</strong> 어치예요 <span class="text-body-tertiary">· %s</span></p>',
+            '<p class="small text-secondary mb-0">예상 실수령액이면 <strong class="text-body">%s</strong> 어치예요 <span class="d-block">가격 기준: %s</span></p>',
             $this->h($food->label()),
             $this->h($food->food->sourceLabel())
         );
@@ -238,25 +238,17 @@ final class PayrollView
         return '<div class="alert alert-warning py-2 small" role="alert">' . $prefix . '입력한 시급이 올해 최저시급보다 낮습니다. 시급을 다시 확인해 주세요.</div>';
     }
 
-    private function totalCards(int $gross, int $deduction, int $net): string
+    /**
+     * 실수령액을 가장 크게, 지급·공제는 한 줄로 보여 준다.
+     */
+    private function totals(int $gross, int $deduction, int $net): string
     {
-        $cards = [
-            ['지급 합계', $gross, 'text-body'],
-            ['공제 합계', -$deduction, 'text-danger'],
-            ['예상 실수령액', $net, 'text-primary'],
-        ];
-        $html = '';
-
-        foreach ($cards as [$label, $amount, $textClass]) {
-            $html .= sprintf(
-                '<div class="col-12 col-sm-4"><div class="border rounded-2 p-3 h-100"><div class="text-secondary small">%s</div><div class="fs-4 fw-semibold %s">%s</div></div></div>',
-                $this->h($label),
-                $this->h($textClass),
-                $this->h($this->won($amount))
-            );
-        }
-
-        return $html;
+        return sprintf(
+            '<div class="pay-net">%s</div><dl class="pay-lines"><div><dt>지급</dt><dd>%s</dd></div><div><dt>공제</dt><dd>%s</dd></div></dl>',
+            $this->h($this->won($net)),
+            $this->h($this->won($gross)),
+            $this->h($this->won(-$deduction))
+        );
     }
 
     private function lineItemDetails(PayrollEstimate $estimate): string
@@ -294,7 +286,7 @@ final class PayrollView
     private function settingForm(?PayrollSetting $setting, PayrollWageSchedule $schedule, PayrollPolicy $policy, string $csrfInput): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
+            '<section class="panel p-3 mb-3">
                 <h2 class="h5 mb-3">기본 설정</h2>
                 <form class="row g-3" method="post" action="%s">%s
                     %s%s%s%s%s
@@ -359,7 +351,7 @@ final class PayrollView
         }
 
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
+            '<section class="panel p-3 mb-3">
                 <h2 class="h5 mb-1">시급 변경 이력</h2>
                 <p class="text-secondary small mb-3">근무일마다 그날 적용되던 시급으로 계산합니다.</p>
                 <ul class="list-group">%s</ul>
@@ -439,7 +431,7 @@ final class PayrollView
     private function adjustmentSection(array $adjustments, string $csrfInput): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-3">
+            '<section class="panel p-3 mb-3">
                 <h2 class="h5 mb-1">추가 수당·공제 항목</h2>
                 <p class="text-secondary small mb-3">식대, 교통비 같은 고정 수당이나 가불·물품 구입 같은 차감액을 월 단위 금액으로 더하거나 뺍니다.</p>
                 %s%s

@@ -56,7 +56,7 @@ final class WeeklyHolidayPayView
     private function form(WeeklyHolidayPayResult $result, PayrollPolicy $policy, float $weeksPerMonth): string
     {
         return sprintf(
-            '<div class="col-12 col-lg-5"><form id="holidayPayForm" class="border rounded-2 bg-white p-3 h-100" method="get" action="%s" data-min="%d" data-full="%d" data-paid="%d" data-weeks="%s">
+            '<div class="col-12 col-lg-5"><form id="holidayPayForm" class="panel p-3 h-100" method="get" action="%s" data-min="%d" data-full="%d" data-paid="%d" data-weeks="%s">
                 <div class="mb-3"><label class="form-label" for="hpWage">시급(원)</label><input class="form-control" id="hpWage" name="wage" type="number" inputmode="numeric" min="1" max="%d" step="10" value="%d" required></div>
                 <div class="mb-2"><label class="form-label" for="hpHours">한 주 근무시간(휴게 제외)</label><input class="form-control" id="hpHours" name="hours" type="number" inputmode="decimal" min="0" max="%d" step="0.5" value="%s" required></div>
                 <div class="d-flex flex-wrap gap-2 mb-3">%s</div>
@@ -86,7 +86,7 @@ final class WeeklyHolidayPayView
     private function resultCard(WeeklyHolidayPayResult $result): string
     {
         return sprintf(
-            '<div class="col-12 col-lg-7"><section class="border rounded-2 bg-white p-3 h-100" aria-live="polite">
+            '<div class="col-12 col-lg-7"><section class="panel p-3 h-100" aria-live="polite">
                 <div class="d-flex justify-content-between align-items-center mb-2"><h2 class="h6 mb-0">계산 결과</h2><span id="hpBadge" class="badge %s">%s</span></div>
                 <div class="text-secondary small">1주 주휴수당</div>
                 <div id="hpWeekly" class="display-6 fw-semibold mb-1">%s원</div>
@@ -105,7 +105,7 @@ final class WeeklyHolidayPayView
 
     private function stat(string $id, string $label, string $value): string
     {
-        return sprintf('<div class="col-12 col-sm-4"><div class="border rounded-2 p-2 h-100"><div class="text-secondary small">%s</div><div id="%s" class="fw-semibold">%s</div></div></div>', $label, $id, $value);
+        return sprintf('<div class="col-12 col-sm-4"><div class="stat"><div class="text-secondary small">%s</div><div id="%s" class="fw-semibold">%s</div></div></div>', $label, $id, $value);
     }
 
     private function paidHoursText(WeeklyHolidayPayResult $result): string
@@ -118,7 +118,7 @@ final class WeeklyHolidayPayView
     private function methodSection(PayrollPolicy $policy, float $weeksPerMonth): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">주휴수당 계산 방법</h2>
+            '<section class="panel p-3 mb-4"><h2 class="h5">주휴수당 계산 방법</h2>
                 <p class="mb-2">주휴수당은 한 주 동안 정해진 근무일을 모두 나온 근로자에게 쉬는 날(주휴일)에도 하루치 임금을 주는 제도입니다.</p>
                 <ul class="mb-3"><li>한 주 근무시간이 <strong>%1$s시간 이상</strong>이어야 합니다.</li><li>그 주에 정해진 근무일을 <strong>모두 출근(개근)</strong>해야 합니다.</li><li>다음 주에도 계속 일할 예정이어야 합니다.</li></ul>
                 <div class="bg-light rounded-2 p-3 mb-2 fw-semibold">주휴수당 = (한 주 근무시간 ÷ %2$s) × %3$s시간 × 시급</div>
@@ -147,7 +147,7 @@ final class WeeklyHolidayPayView
         ));
 
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 주휴수당 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>한 주 근무</th><th class="text-end">1주 주휴수당</th><th class="text-end">한 달 예상</th></tr></thead><tbody>%s</tbody></table></div></section>',
+            '<section class="panel p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 주휴수당 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>한 주 근무</th><th class="text-end">1주 주휴수당</th><th class="text-end">한 달 예상</th></tr></thead><tbody>%s</tbody></table></div></section>',
             $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage),
             $rows
@@ -161,7 +161,7 @@ final class WeeklyHolidayPayView
             $this->faqItems($policy)
         ));
 
-        return '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">주휴수당 자주 묻는 질문</h2>' . $items . '</section>';
+        return '<section class="panel p-3 mb-4"><h2 class="h5">주휴수당 자주 묻는 질문</h2>' . $items . '</section>';
     }
 
     /**
@@ -184,11 +184,11 @@ final class WeeklyHolidayPayView
 
     private function callToAction(): string
     {
-        return '<section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        return '<section class="panel p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">매주 계산하기 번거롭다면</h2><p class="text-secondary mb-0">머함에 근무시간을 기록하면 주휴수당과 공휴일 가산까지 반영한 월 예상 급여를 자동으로 계산해 드려요.</p></div>
             <a class="btn btn-primary" href="/signup">무료로 시작하기</a>
         </section>
-        <section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        <section class="panel p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">한 달 월급과 실수령액도 궁금하다면</h2><p class="text-secondary mb-0">하루 근무시간과 주 근무일수로 주휴수당 포함 월급과 3.3%·4대보험 공제 후 실수령액을 계산해 보세요.</p></div>
             <a class="btn btn-outline-primary" href="' . MonthlyPayView::PATH . '">알바 월급 계산기</a>
         </section>

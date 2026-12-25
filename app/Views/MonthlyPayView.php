@@ -60,7 +60,7 @@ final class MonthlyPayView
     private function form(MonthlyPayInput $input, PayrollPolicy $policy, float $weeksPerMonth): string
     {
         return sprintf(
-            '<div class="col-12 col-lg-5"><form id="monthlyPayForm" class="border rounded-2 bg-white p-3 h-100" method="get" action="%s" %s>
+            '<div class="col-12 col-lg-5"><form id="monthlyPayForm" class="panel p-3 h-100" method="get" action="%s" %s>
                 <div class="mb-3"><label class="form-label" for="mpWage">시급(원)</label><input class="form-control" id="mpWage" name="wage" type="number" inputmode="numeric" min="1" max="%d" step="10" value="%d" required></div>
                 <div class="row g-2 mb-3">
                     <div class="col-6"><label class="form-label" for="mpHours">하루 근무시간</label><input class="form-control" id="mpHours" name="hours" type="number" inputmode="decimal" min="0" max="%d" step="0.5" value="%s" required><div class="form-text">휴게시간 제외</div></div>
@@ -125,7 +125,7 @@ final class MonthlyPayView
     private function resultCard(MonthlyPayResult $result): string
     {
         return sprintf(
-            '<div class="col-12 col-lg-7"><section class="border rounded-2 bg-white p-3 h-100" aria-live="polite">
+            '<div class="col-12 col-lg-7"><section class="panel p-3 h-100" aria-live="polite">
                 <h2 class="h6 mb-2">예상 실수령액</h2>
                 <div id="mpNet" class="display-6 fw-semibold mb-1">%s원</div>
                 <div id="mpSummary" class="text-secondary small mb-3">%s</div>
@@ -143,7 +143,7 @@ final class MonthlyPayView
     private function summaryText(MonthlyPayResult $result): string
     {
         return sprintf(
-            '주 %s시간 · 한 달 약 %s시간 근무 · %s',
+            '주 %s시간, 한 달 약 %s시간 근무, %s',
             $this->hours($result->input->weeklyMinutes() / self::MINUTES_PER_HOUR),
             $this->hours(round($result->monthlyHours(), 1)),
             $result->weekly->eligible ? '주휴수당 포함' : '주휴수당 대상 아님'
@@ -182,7 +182,7 @@ final class MonthlyPayView
     private function methodSection(PayrollPolicy $policy, float $weeksPerMonth): string
     {
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">알바 월급 계산 방법</h2>
+            '<section class="panel p-3 mb-4"><h2 class="h5">알바 월급 계산 방법</h2>
                 <div class="bg-light rounded-2 p-3 mb-2 fw-semibold">월급 = (한 주 근무시간 × 시급 + 주휴수당) × %1$s주</div>
                 <ul class="mb-3"><li>한 달은 평균 %1$s주(365일 ÷ 7일 ÷ 12개월)로 계산합니다.</li><li>한 주에 %2$s시간 이상 일하면 주휴수당이 더해집니다. 자세한 계산은 <a href="%3$s">주휴수당 계산기</a>에서 볼 수 있어요.</li></ul>
                 <h3 class="h6">세금·보험은 어떤 걸 고르나요?</h3>
@@ -216,7 +216,7 @@ final class MonthlyPayView
         ));
 
         return sprintf(
-            '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 알바 월급 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>근무 형태</th><th class="text-end">월 주휴수당</th><th class="text-end">세전 월급</th></tr></thead><tbody>%s</tbody></table></div></section>',
+            '<section class="panel p-3 mb-4"><h2 class="h5">%s년 최저시급(%s원) 기준 알바 월급 예시</h2><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>근무 형태</th><th class="text-end">월 주휴수당</th><th class="text-end">세전 월급</th></tr></thead><tbody>%s</tbody></table></div></section>',
             $policy->minimumWageYear,
             number_format($policy->minimumHourlyWage),
             $rows
@@ -230,7 +230,7 @@ final class MonthlyPayView
             $this->faqItems($policy)
         ));
 
-        return '<section class="border rounded-2 bg-white p-3 mb-4"><h2 class="h5">알바 월급 자주 묻는 질문</h2>' . $items . '</section>';
+        return '<section class="panel p-3 mb-4"><h2 class="h5">알바 월급 자주 묻는 질문</h2>' . $items . '</section>';
     }
 
     /**
@@ -251,11 +251,11 @@ final class MonthlyPayView
 
     private function callToAction(): string
     {
-        return '<section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        return '<section class="panel p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">근무시간이 매주 다르다면</h2><p class="text-secondary mb-0">머함에 출근·퇴근을 기록하면 실제 근무시간으로 주휴수당, 야간·휴일 가산, 공제까지 반영한 월 예상 급여를 계산해 드려요.</p></div>
             <a class="btn btn-primary" href="/signup">무료로 시작하기</a>
         </section>
-        <section class="border rounded-2 bg-white p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        <section class="panel p-3 mb-3 d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div><h2 class="h6 mb-1">주휴수당만 따로 확인하려면</h2><p class="text-secondary mb-0">한 주 근무시간으로 주휴수당 대상 여부와 금액, 주휴수당 포함 시급을 바로 볼 수 있어요.</p></div>
             <a class="btn btn-outline-primary" href="' . WeeklyHolidayPayView::PATH . '">주휴수당 계산기</a>
         </section>
@@ -308,7 +308,7 @@ final class MonthlyPayView
         var total = list.reduce(function (sum, item) { return sum + item[1]; }, 0);
         text('mpBase', won(base)); text('mpHoliday', won(extra)); text('mpGross', won(gross));
         text('mpNet', won(gross - total)); text('mpAnnual', won(gross * 12));
-        text('mpSummary', '주 ' + Math.round(weekly / 60 * 100) / 100 + '시간 · 한 달 약 ' + Math.round(weekly * Number(d.weeks) / 60 * 10) / 10 + '시간 근무 · ' + (weekly >= Number(d.min) ? '주휴수당 포함' : '주휴수당 대상 아님'));
+        text('mpSummary', '주 ' + Math.round(weekly / 60 * 100) / 100 + '시간, 한 달 약 ' + Math.round(weekly * Number(d.weeks) / 60 * 10) / 10 + '시간 근무, ' + (weekly >= Number(d.min) ? '주휴수당 포함' : '주휴수당 대상 아님'));
         renderDeductions(list);
     }
     form.addEventListener('input', update);
