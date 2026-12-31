@@ -30,6 +30,7 @@ final class ClockMeterAssets
 .clock-idle{display:grid;grid-template-columns:auto 1fr auto;gap:.75rem 1.5rem;align-items:center}
 .clock-idle .meter-horse-track{margin:0}
 .clock-idle-form{display:flex;align-items:flex-end;gap:.6rem}
+.clock-idle-form>div:not(:has(select)){display:none}
 .clock-idle .form-label{color:var(--meter-sub);font-size:.85rem;margin-bottom:.25rem}
 .clock-idle .form-select{min-height:54px;min-width:9.5rem}
 @media(max-width:767.98px){.clock-idle{grid-template-columns:1fr}.clock-idle-form>div:has(select){flex:1}.clock-idle-form .btn{flex:1}}

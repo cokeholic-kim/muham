@@ -1,135 +1,114 @@
 # Deploy Guide
 
-이 문서는 `main` 브랜치 push 시 GitHub Actions로 원격 서버의 `html` 폴더에 소스코드를 배포하는 방법을 설명합니다.
+`main` 브랜치의 소스코드를 GitHub Actions로 닷홈 공유호스팅에 FTP 업로드하는 방법을 설명합니다.
 
-## 방식
+실제 설정은 [`.github/workflows/deploy-ftp.yml`](../.github/workflows/deploy-ftp.yml)입니다. 이 문서와 다르면 워크플로 파일이 기준입니다.
 
-- 트리거: `main` 브랜치 push
-- 수동 실행: GitHub Actions `workflow_dispatch`
-- 접속 방식: SSH
-- 인증 방식: password
-- 업로드 방식: `tar` 아카이브 생성 후 `scp` 업로드, 원격 `tar` 압축 해제
-- 대상 경로: GitHub Secret `SSH_TARGET_DIR`
+> **꼭 기억할 것**
+>
+> - `main`에 push하거나 PR을 병합하면 바로 운영에 배포됩니다. 문서만 바꿔도 워크플로가 실행됩니다.
+> - DB 마이그레이션은 자동으로 실행되지 않습니다. 새 마이그레이션이 있으면 **운영 DB에 먼저 적용한 뒤** 배포합니다.
 
-워크플로 파일:
+## 실행 조건
 
-```text
-.github/workflows/deploy-ssh.yml
-```
+| 상황 | PHP 문법 검사 | FTP 업로드 |
+| --- | --- | --- |
+| `main` 대상 PR 생성·갱신 | 실행 | 실행 안 함 |
+| `main`에 push 또는 PR 병합 | 실행 | 검사를 통과하면 실행 |
+| Actions 화면에서 수동 실행(`workflow_dispatch`) | 실행 | 검사를 통과하면 실행 |
 
-## GitHub Secrets
+수동 실행은 고른 브랜치의 코드를 운영에 올립니다. 반드시 `main`을 고릅니다.
 
-GitHub 저장소에서 아래 Secrets를 설정합니다.
+## GitHub 설정
 
-경로:
+`Repository > Settings > Secrets and variables > Actions`에서 관리합니다. 실제 값은 문서, 코드, 이슈에 적지 않습니다.
 
-```text
-Repository > Settings > Secrets and variables > Actions > New repository secret
-```
+### Secrets (필수)
 
-필수:
+`FTP_*`가 있으면 그 값을 쓰고, 없으면 예전 SSH 배포 때 만든 `SSH_*`를 씁니다. 항목마다 둘 중 하나는 있어야 합니다.
 
-| Secret | 설명 |
+| Secret | 없을 때 대신 쓰는 Secret | 설명 |
+| --- | --- | --- |
+| `FTP_SERVER` | `SSH_HOST` | FTP 서버 주소 |
+| `FTP_USERNAME` | `SSH_USER` | FTP 사용자명 |
+| `FTP_PASSWORD` | `SSH_PASSWORD` | FTP 비밀번호 |
+
+예전 `SSH_PORT`, `SSH_TARGET_DIR`은 더 이상 쓰지 않습니다.
+
+### Variables (선택)
+
+| Variable | 기본값 | 설명 |
+| --- | --- | --- |
+| `FTP_BASE_DIR` | `html/` | 업로드할 서버 폴더. 끝에 `/`를 붙입니다. |
+| `FTP_PORT` | `21` | FTP 포트 |
+| `FTP_PROTOCOL` | `ftp` | `ftp`는 암호화하지 않습니다. 호스팅이 FTPS를 지원하면 `ftps`로 바꿀 수 있습니다. |
+
+## 배포 순서
+
+### 1. 배포 전 확인
+
+- PR의 PHP 문법 검사가 통과했는지 확인합니다.
+- 운영에 아직 적용하지 않은 `migrations/*.sql`이 있는지 확인합니다. 마이그레이션이 필요한 커밋은 제목에 `(030 마이그레이션 필요)`처럼 적혀 있습니다.
+
+### 2. 운영 DB에 마이그레이션 적용
+
+새 마이그레이션이 없으면 건너뜁니다.
+
+1. 운영 DB를 백업합니다. 백업 기준은 [Security Operations Guide](SECURITY_OPERATIONS.md)를 따릅니다.
+2. 적용하지 않은 파일만 번호순으로 운영 DB에서 직접 실행합니다. 한글이 깨지지 않게 `utf8mb4`로 접속합니다.
+3. 오류 없이 적용됐는지 확인합니다. 실패하면 배포하지 않습니다.
+
+적용 이력을 기록하는 장치가 없으므로 어디까지 적용했는지 직접 확인해야 합니다. 이미 적용한 파일은 고치지 않고, 바꿀 내용은 다음 번호의 새 파일로 만듭니다.
+
+마이그레이션을 적용한 뒤 업로드가 끝날 때까지는 이전 코드가 새 DB로 동작합니다. 이전 코드도 동작하도록 마이그레이션을 만듭니다.
+
+### 3. main에 반영
+
+PR을 병합하거나 `main`에 push합니다. 이때부터 배포가 시작됩니다.
+
+### 4. GitHub Actions 확인
+
+`Actions > FTP 서버 배포`에서 `PHP 문법 검사`와 `FTP 업로드`가 모두 성공했는지 확인합니다.
+
+### 5. 운영 화면 확인
+
+- 첫 화면과 공개 페이지(`/weekly-holiday-pay-calculator`, `/monthly-pay-calculator`)가 정상으로 열리는지 확인합니다.
+- `/.env`가 `403` 또는 `404`로 막히는지 확인합니다. 내용이 보이면 바로 접근을 차단하고, 노출된 비밀번호와 키를 모두 바꿉니다.
+- 운영에 등록된 실제 근무 기록은 추가·수정·삭제하지 않습니다. 동작 시험은 로컬 DB에서 합니다.
+
+## 업로드 방식
+
+[FTP-Deploy-Action](https://github.com/SamKirkland/FTP-Deploy-Action)이 저장소 루트를 서버의 `FTP_BASE_DIR`에 맞춥니다.
+
+- 서버의 `.ftp-deploy-sync-state.json`에 지난 배포의 파일 목록을 저장하고, 달라진 파일만 올립니다. 이 파일은 지우지 않습니다.
+- 저장소에서 지운 파일은 다음 배포 때 서버에서도 지워집니다.
+- 서버에서 직접 고친 파일은 감지하지 못하며, 나중에 저장소에서 같은 파일을 바꾸면 덮어씁니다. 코드는 항상 저장소에서 고칩니다.
+- 파일을 하나씩 올리므로 업로드 중에는 이전 파일과 새 파일이 잠시 섞일 수 있습니다.
+
+### 제외 항목
+
+아래 항목은 올리지 않으며, 서버에 있어도 지우지 않습니다.
+
+- 서버에서 직접 관리: `.env`, `logs/`, `vendor/`
+- Git과 GitHub 설정: 이름이 `.git`으로 시작하는 파일과 폴더, `.github/`
+- 개발용 파일: `.agents/`, `.codex/`, `.playwright-mcp/`, `docs/`, `docker/`, `docker-compose.yml`, `Dockerfile`, `.dockerignore`, `AGENTS.md`
+
+`migrations/`와 `README.md`는 서버에 올라가지만 `.htaccess`가 외부 접근을 막습니다. `migrations/`가 올라가도 SQL은 실행되지 않습니다.
+
+## 운영 `.env`
+
+- 운영 `.env`는 서버의 `index.php`와 같은 폴더에 두고 직접 관리합니다. 앱이 이 위치의 파일을 읽습니다.
+- 필요한 항목 이름은 `.env.example`을 참고하고, 값은 운영 전용으로 채웁니다.
+- 새 환경변수가 필요한 변경은 배포 전에 운영 `.env`에 먼저 추가합니다.
+- `WEBHOOK_ACTIVE_TO`가 지나면 텔레그램·디스코드 정기 발송 요청이 거절됩니다. 만료 전에 날짜를 늘립니다.
+
+## 문제가 생겼을 때
+
+| 증상 | 확인할 것 |
 | --- | --- |
-| `SSH_HOST` | 원격 서버 호스트 또는 IP |
-| `SSH_USER` | SSH 사용자명 |
-| `SSH_PASSWORD` | SSH 비밀번호 |
-| `SSH_PORT` | SSH 포트 |
-| `SSH_TARGET_DIR` | 원격 서버의 배포 대상 경로 |
+| `배포 Secret 확인` 단계 실패 | 오류에 나온 Secret이 있는지 확인합니다. |
+| `php -l` 단계 실패 | 로그에 나온 PHP 파일의 문법을 고칩니다. 업로드는 실행되지 않은 상태입니다. |
+| FTP 접속 또는 업로드 실패 | 계정, 비밀번호, 포트, 프로토콜과 호스팅 상태를 확인하고 실패한 작업을 다시 실행합니다. 일부 파일만 올라갔을 수 있으므로 성공할 때까지 확인합니다. |
+| 배포는 성공했지만 화면 오류 | 빠뜨린 마이그레이션과 운영 `.env` 항목을 먼저 확인합니다. |
 
-예시:
-
-```text
-SSH_HOST=example.com
-SSH_USER=myuser
-SSH_PASSWORD=서버비밀번호
-SSH_PORT=2222
-SSH_TARGET_DIR=/home/myuser/html
-```
-
-`SSH_TARGET_DIR`는 서버의 실제 `html` 폴더 경로로 지정합니다. 계정 홈 아래 `html` 폴더를 사용한다면 보통 `/home/{계정명}/html` 형태입니다.
-
-## 배포 제외 항목
-
-웹루트에 공개되면 안 되거나 운영 서버에 필요 없는 파일은 배포에서 제외합니다.
-
-- `.git/`
-- `.github/`
-- `.env`
-- `.agents/`
-- `.codex/`
-- `docs/`
-- `docker/`
-- `docker-compose.yml`
-- `Dockerfile`
-- `.dockerignore`
-- `logs/`
-- `vendor/`
-
-## 동작 순서
-
-1. `main` 브랜치에 push합니다.
-2. GitHub Actions가 저장소를 checkout합니다.
-3. SSH 접속 정보 Secret이 있는지 확인합니다.
-4. 원격 서버에 `SSH_TARGET_DIR` 폴더를 생성합니다.
-5. 원격 서버에서 배포에 필요한 명령어와 쓰기 권한을 확인합니다.
-6. 배포 아카이브를 생성해 원격 배포 디렉터리에 임시 파일로 업로드합니다.
-7. 원격 `html` 폴더에서 서버 관리 파일을 제외한 기존 파일을 정리합니다.
-8. 업로드한 아카이브를 원격 `html` 폴더에 압축 해제합니다.
-
-## 원격 서버 사전 점검
-
-GitHub Actions 실행 전에 로컬 터미널에서 아래 값을 실제 서버 정보로 바꿔 확인할 수 있습니다.
-
-```bash
-SSH_HOST=example.com
-SSH_USER=myuser
-SSH_PORT=2222
-SSH_TARGET_DIR=/home/myuser/html
-```
-
-SSH 접속과 원격 명령어를 확인합니다.
-
-```bash
-ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" '
-  set -eu
-  for cmd in tar mkdir rm; do
-    command -v "$cmd" >/dev/null || {
-      echo "Missing remote command: $cmd" >&2
-      exit 1
-    }
-  done
-  test -w "'"$SSH_TARGET_DIR"'"
-'
-```
-
-업로드 경로 권한까지 확인하려면 작은 파일을 배포 디렉터리에 올렸다 지웁니다.
-
-```bash
-printf 'deploy test\n' > /tmp/muham-deploy-test.txt
-scp -P "$SSH_PORT" /tmp/muham-deploy-test.txt "$SSH_USER@$SSH_HOST:$SSH_TARGET_DIR/.muham-deploy-test.txt"
-ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" 'rm -f "'"$SSH_TARGET_DIR"'/.muham-deploy-test.txt"'
-rm -f /tmp/muham-deploy-test.txt
-```
-
-## 주의사항
-
-- `.env`는 배포하지 않습니다.
-- 운영 서버에 필요한 환경변수 파일은 서버에서 직접 관리합니다.
-- 원격 `html` 폴더 안에 `.env`를 둘 경우 `.htaccess`로 외부 접근을 반드시 차단해야 합니다.
-- 배포 시 원격 `html` 폴더 안의 기존 파일은 정리될 수 있습니다.
-- 단, 서버에서 직접 관리하는 `.env`, `logs/`, `vendor/`는 삭제하지 않습니다.
-- 원격 서버에는 `tar`, `mkdir`, `rm`이 필요합니다. `rsync`, `bash`, `sh`, `find`는 필요하지 않습니다.
-- SSH key 방식이 가능해지면 password 방식보다 SSH key 방식으로 전환하는 것을 권장합니다.
-
-## `.env` 접근 차단 확인
-
-이 저장소는 Apache용 `.htaccess`를 포함합니다. 배포 후 아래 주소가 `403` 또는 `404`로 막히는지 확인합니다.
-
-```text
-https://도메인/.env
-```
-
-응답에 `.env` 내용이 보이면 즉시 배포를 중단하고 웹서버 설정을 수정해야 합니다.
-
-가능하면 운영 `.env`는 `html` 폴더 밖에 두는 것을 권장합니다.
+이전 버전으로 되돌리려면 문제가 된 커밋을 `git revert`로 되돌려 `main`에 반영합니다. 다시 배포되면서 코드가 돌아갑니다. DB는 함께 돌아가지 않으므로 필요한 SQL을 따로 준비합니다.
