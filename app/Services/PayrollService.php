@@ -147,7 +147,7 @@ final class PayrollService
         );
         $hourlyWage = $this->positiveInt($payload['hourlyWage'] ?? null, '시급', self::MAX_HOURLY_WAGE);
 
-        return Database::transaction(function (PDO $pdo) use ($setting, $hourlyWage, $payload): PayrollSetting {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($setting, $hourlyWage, $payload): PayrollSetting {
             $saved = $this->saveSettingRow($pdo, $setting);
             $this->saveWageRateIfChanged($pdo, $setting, $hourlyWage, $payload['effectiveFrom'] ?? null);
 
@@ -162,7 +162,7 @@ final class PayrollService
     {
         $userId = (int)$actor['id'];
 
-        Database::transaction(function (PDO $pdo) use ($userId, $id): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId, $id): void {
             $before = $this->wageRateRepository->findActiveForUpdate($pdo, $id, $userId)
                 ?? throw new RuntimeException('시급 이력을 찾을 수 없습니다.');
 
@@ -213,7 +213,7 @@ final class PayrollService
     {
         $adjustment = $this->buildAdjustment((int)$actor['id'], $workplace, $payload);
 
-        return Database::transaction(function (PDO $pdo) use ($adjustment): PayrollAdjustment {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($adjustment): PayrollAdjustment {
             if ($this->adjustmentRepository->countActive($pdo, $adjustment->workplaceId) >= self::MAX_ACTIVE_ADJUSTMENTS) {
                 throw new InvalidArgumentException(sprintf('수당·공제 항목은 근무지마다 최대 %d개까지 등록할 수 있습니다.', self::MAX_ACTIVE_ADJUSTMENTS));
             }
@@ -233,7 +233,7 @@ final class PayrollService
     {
         $userId = (int)$actor['id'];
 
-        Database::transaction(function (PDO $pdo) use ($userId, $id): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId, $id): void {
             $before = $this->adjustmentRepository->findActiveForUpdate($pdo, $id, $userId)
                 ?? throw new RuntimeException('수당·공제 항목을 찾을 수 없습니다.');
             $this->adjustmentRepository->softDelete($pdo, $id);

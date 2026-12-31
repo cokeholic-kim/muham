@@ -973,7 +973,7 @@ final class WebController
         $this->handleRedirectAction($payload, WorkClockView::CUSTOMIZE_PATH, function (array $user) use ($payload): string {
             $this->meterPreferenceService->save($user, $payload);
 
-            return '미터기 꾸미기를 저장했습니다. 다음 출근부터 적용돼요.';
+            return '미터기 꾸미기를 저장했습니다.';
         });
     }
 
@@ -1173,14 +1173,25 @@ final class WebController
 
         try {
             $this->flash('success', $action($user));
-        } catch (PDOException $e) {
-            error_log('[web-action] ' . $e->getMessage());
-            $this->flash('danger', '저장하지 못했습니다. 잠시 후 다시 눌러 주세요.');
         } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
+            $this->flash('danger', $this->actionErrorMessage($e));
         }
 
         $this->redirect($redirectPath);
+    }
+
+    /**
+     * DB 오류 원문은 로그에만 남기고 화면에는 쉬운 안내를 보여 준다.
+     */
+    private function actionErrorMessage(Throwable $e): string
+    {
+        if (!$e instanceof PDOException) {
+            return $e->getMessage();
+        }
+
+        error_log('[web-action] ' . $e->getMessage());
+
+        return '저장하지 못했습니다. 잠시 후 다시 눌러 주세요.';
     }
 
     /**
@@ -1203,7 +1214,7 @@ final class WebController
                 $clock === null ? 0 : $this->safeHourlyWage($user, $clock->workplaceId, substr($clock->startedAt, 0, 10)),
                 $clock === null ? $this->takeClockReceipt() : null,
                 $this->foodPriceService->activePrices(),
-                $clock === null ? null : $this->meterPreferenceService->forUser($user)
+                $this->meterPreferenceService->forUser($user)
             );
         } catch (Throwable $e) {
             error_log('[work-clock] ' . $e->getMessage());
@@ -1322,7 +1333,7 @@ final class WebController
             $this->flash('success', '근무 기록이 저장되었습니다.');
             $this->redirect('/work-entries');
         } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
+            $this->flash('danger', $this->actionErrorMessage($e));
         }
 
         $this->redirect('/work-entries/create');
@@ -1369,7 +1380,7 @@ final class WebController
             $this->flash('success', sprintf('%d건의 근무 기록을 저장했습니다.', count($created)));
             $this->redirect('/work-entries/search?from=' . rawurlencode($from) . '&to=' . rawurlencode($to));
         } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
+            $this->flash('danger', $this->actionErrorMessage($e));
             $this->redirect('/work-entries/import');
         }
     }
@@ -1408,7 +1419,7 @@ final class WebController
             $this->workEntryService->update($user, $id, $this->formToWorkPayload($payload));
             $this->flash('success', '근무 기록이 수정되었습니다.');
         } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
+            $this->flash('danger', $this->actionErrorMessage($e));
         }
 
         $this->redirect($this->returnPathFromPayload($payload, '/work-entries'));
@@ -1427,7 +1438,7 @@ final class WebController
             $this->workEntryService->delete($user, $id);
             $this->flash('success', '근무 기록이 삭제되었습니다.');
         } catch (Throwable $e) {
-            $this->flash('danger', $e->getMessage());
+            $this->flash('danger', $this->actionErrorMessage($e));
         }
 
         $this->redirect($this->returnPathFromPayload($_POST, '/work-entries'));
