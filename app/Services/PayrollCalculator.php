@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Dto\InsuranceRates;
 use App\Dto\PayrollAdjustment;
 use App\Dto\PayrollEstimate;
 use App\Dto\PayrollLineItem;
@@ -41,10 +42,12 @@ final class PayrollCalculator
         PayrollPeriod $period,
         array $holidays = []
     ): PayrollEstimate {
-        $periodEntries = array_values(array_filter($entries, fn (array $entry): bool => $period->contains((string)$entry['work_date'])));
+        $periodEntries = $this->entriesIn($entries, $period);
         $earnings = $this->earnings($setting, $policy, $schedule, $adjustments, $entries, $periodEntries, $period, $holidays);
         $gross = $this->sumAmounts($earnings);
-        $deductions = [...$this->statutoryDeductions($setting, $policy, $gross), ...$this->customItems($adjustments, true, $period)];
+        $grossOfPeriod = fn (PayrollPeriod $part): int => $this->sumAmounts($this->earnings($setting, $policy, $schedule, $adjustments, $entries, $this->entriesIn($entries, $part), $part, $holidays));
+        $grossByYear = $setting->deductionType === PayrollSetting::DEDUCTION_SOCIAL_INSURANCE ? $this->grossByYear($period, $gross, $grossOfPeriod) : [];
+        $deductions = [...$this->statutoryDeductions($setting, $policy, $gross, $grossByYear), ...$this->customItems($adjustments, true, $period)];
 
         return new PayrollEstimate(
             $period->from,
@@ -163,31 +166,93 @@ final class PayrollCalculator
     }
 
     /**
+     * @param array<int, array<string, mixed>> $entries
+     * @return array<int, array<string, mixed>>
+     */
+    private function entriesIn(array $entries, PayrollPeriod $period): array
+    {
+        return array_values(array_filter($entries, fn (array $entry): bool => $period->contains((string)$entry['work_date'])));
+    }
+
+    /**
+     * 지급 합계를 연도별로 나눈다. 반올림 차이가 생기지 않도록 마지막 해는 전체에서 앞선 해를 뺀 금액으로 한다.
+     *
+     * @param callable(PayrollPeriod): int $grossOfPeriod
+     * @return array<int, int> 연도 => 지급 합계
+     */
+    private function grossByYear(PayrollPeriod $period, int $gross, callable $grossOfPeriod): array
+    {
+        $parts = $period->splitByYear();
+        $lastYear = array_key_last($parts);
+        unset($parts[$lastYear]);
+        $grossByYear = array_map($grossOfPeriod, $parts);
+        $grossByYear[$lastYear] = $gross - array_sum($grossByYear);
+
+        return $grossByYear;
+    }
+
+    /**
+     * @param array<int, int> $grossByYear 연도 => 지급 합계(4대보험 공제일 때만 사용)
      * @return array<int, PayrollLineItem>
      */
-    private function statutoryDeductions(PayrollSetting $setting, PayrollPolicy $policy, int $gross): array
+    private function statutoryDeductions(PayrollSetting $setting, PayrollPolicy $policy, int $gross, array $grossByYear): array
     {
         return match ($setting->deductionType) {
             PayrollSetting::DEDUCTION_INCOME_TAX => [
                 $this->deduction(sprintf('사업소득세(%s%%)', $this->formatPercent($policy->incomeTaxRate)), $gross * $policy->incomeTaxRate),
             ],
-            PayrollSetting::DEDUCTION_SOCIAL_INSURANCE => $this->socialInsuranceDeductions($policy, $gross),
+            PayrollSetting::DEDUCTION_SOCIAL_INSURANCE => $this->socialInsuranceByYear($policy, $grossByYear),
             default => [],
         };
     }
 
     /**
+     * 해마다 그 해 요율로 계산해 보험별로 합친다. 두 해에 걸치면 연도별 금액을 설명에 남긴다.
+     *
+     * @param array<int, int> $grossByYear
      * @return array<int, PayrollLineItem>
      */
-    private function socialInsuranceDeductions(PayrollPolicy $policy, int $gross): array
+    private function socialInsuranceByYear(PayrollPolicy $policy, array $grossByYear): array
     {
-        $health = $this->floorToUnit($gross * $policy->healthInsuranceRate);
+        $amounts = [];
+
+        foreach ($grossByYear as $year => $gross) {
+            foreach ($this->socialInsuranceDeductions($policy->insuranceRatesFor($year . '-01-01'), $gross) as $item) {
+                $amounts[$item->label][$year] = $item->amount;
+            }
+        }
+
+        return array_map(
+            fn (string $label, array $byYear): PayrollLineItem => new PayrollLineItem($label, array_sum($byYear), count($byYear) > 1 ? $this->yearlyNote($byYear) : ''),
+            array_keys($amounts),
+            $amounts
+        );
+    }
+
+    /**
+     * @param array<int, int> $amountsByYear 연도 => 공제액(음수)
+     */
+    private function yearlyNote(array $amountsByYear): string
+    {
+        return implode(' + ', array_map(
+            static fn (int $year, int $amount): string => sprintf('%d년 %s원', $year, number_format(abs($amount))),
+            array_keys($amountsByYear),
+            $amountsByYear
+        ));
+    }
+
+    /**
+     * @return array<int, PayrollLineItem>
+     */
+    private function socialInsuranceDeductions(InsuranceRates $rates, int $gross): array
+    {
+        $health = $this->floorToUnit($gross * $rates->healthInsurance);
 
         return [
-            $this->deduction('국민연금', $gross * $policy->nationalPensionRate),
+            $this->deduction('국민연금', $gross * $rates->nationalPension),
             $this->deduction('건강보험', $health),
-            $this->deduction('장기요양보험', $health * $policy->longTermCareRate),
-            $this->deduction('고용보험', $gross * $policy->employmentInsuranceRate),
+            $this->deduction('장기요양보험', $health * $rates->longTermCare),
+            $this->deduction('고용보험', $gross * $rates->employmentInsurance),
         ];
     }
 

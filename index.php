@@ -52,6 +52,7 @@ require_once __DIR__ . '/app/Dto/MonthlyPayResult.php';
 require_once __DIR__ . '/app/Services/MonthlyPayCalculator.php';
 require_once __DIR__ . '/app/Views/MonthlyPayView.php';
 require_once __DIR__ . '/app/Services/WorkEntryImportService.php';
+require_once __DIR__ . '/app/Dto/InsuranceRates.php';
 require_once __DIR__ . '/app/Dto/PayrollPolicy.php';
 require_once __DIR__ . '/app/Dto/PayrollSetting.php';
 require_once __DIR__ . '/app/Dto/PayrollAdjustment.php';
