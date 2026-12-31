@@ -24,7 +24,7 @@ final class AuditLogService
         ?array $after = null,
         array $request = []
     ): int {
-        return Database::transaction(
+        return Database::transactionWithRetry(
             fn (PDO $pdo): int => $this->recordInTransaction(
                 $pdo,
                 $actorUserId,

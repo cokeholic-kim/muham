@@ -34,7 +34,7 @@ final class WorkEntryService
         $targetUserId = $this->resolveTargetUserId($actor, $payload['userId'] ?? null);
         $entry = $this->buildEntryData($payload, $targetUserId);
 
-        return Database::transaction(function (PDO $pdo) use ($actorId, $role, $targetUserId, $entry): array {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($actorId, $role, $targetUserId, $entry): array {
             $this->assertNoOverlap($pdo, $targetUserId, $entry['start_at'], $entry['end_at']);
 
             $statement = $pdo->prepare(
@@ -130,7 +130,7 @@ final class WorkEntryService
         usort($entries, fn (array $a, array $b): int => strcmp((string)$a['start_at'], (string)$b['start_at']));
         $this->assertNoInternalOverlap($entries);
 
-        return Database::transaction(function (PDO $pdo) use ($actorId, $role, $targetUserId, $entries): array {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($actorId, $role, $targetUserId, $entries): array {
             $createdEntries = [];
 
             foreach ($entries as $entry) {
@@ -395,7 +395,7 @@ final class WorkEntryService
         $actorId = (int)$actor['id'];
         $role = (string)$actor['role'];
 
-        return Database::transaction(function (PDO $pdo) use ($actorId, $role, $id, $payload): array {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($actorId, $role, $id, $payload): array {
             $before = $this->findByIdForActor($pdo, $id, $actorId, $role, true);
 
             if ($before === null) {
@@ -472,7 +472,7 @@ final class WorkEntryService
         $actorId = (int)$actor['id'];
         $role = (string)$actor['role'];
 
-        return Database::transaction(function (PDO $pdo) use ($actorId, $role, $id): array {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($actorId, $role, $id): array {
             $before = $this->findByIdForActor($pdo, $id, $actorId, $role, true);
 
             if ($before === null) {

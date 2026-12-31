@@ -48,7 +48,7 @@ final class MeterPreferenceService
         $userId = (int)$actor['id'];
         $preference = MeterPreference::fromInput($payload);
 
-        Database::transaction(function (PDO $pdo) use ($userId, $preference): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId, $preference): void {
             $before = $this->repository->findForUpdate($pdo, $userId);
             $this->repository->upsert($pdo, $userId, $preference);
             $this->auditLogService->recordInTransaction($pdo, $userId, $userId, self::AUDIT_ACTION, self::AUDIT_ENTITY, $userId, $before?->toRow(), $preference->toRow(), $this->requestContext);

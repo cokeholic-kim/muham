@@ -40,7 +40,7 @@ final class WorkplaceService
             return $workplaces;
         }
 
-        return [Database::transaction(fn (PDO $pdo): Workplace => $this->ensureDefault($pdo, $userId))];
+        return [Database::transactionWithRetry(fn (PDO $pdo): Workplace => $this->ensureDefault($pdo, $userId))];
     }
 
     /**
@@ -85,7 +85,7 @@ final class WorkplaceService
         $userId = (int)$actor['id'];
         $name = $this->name($payload['name'] ?? null);
 
-        return Database::transaction(function (PDO $pdo) use ($userId, $name): Workplace {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($userId, $name): Workplace {
             $this->ensureDefault($pdo, $userId);
 
             if (count($this->workplaceRepository->listActiveForUpdate($pdo, $userId)) >= self::MAX_WORKPLACES) {
@@ -108,7 +108,7 @@ final class WorkplaceService
         $userId = (int)$actor['id'];
         $name = $this->name($payload['name'] ?? null);
 
-        Database::transaction(function (PDO $pdo) use ($userId, $id, $name): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId, $id, $name): void {
             $before = $this->requireOwned($pdo, $id, $userId);
             $this->workplaceRepository->rename($pdo, $id, $name);
             $this->audit($pdo, $userId, 'rename_workplace', $id, $before->toArray(), ['id' => $id, 'name' => $name]);
@@ -124,7 +124,7 @@ final class WorkplaceService
     {
         $userId = (int)$actor['id'];
 
-        Database::transaction(function (PDO $pdo) use ($userId, $id): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId, $id): void {
             $before = $this->requireOwned($pdo, $id, $userId);
 
             if (count($this->workplaceRepository->listActiveForUpdate($pdo, $userId)) <= 1) {
