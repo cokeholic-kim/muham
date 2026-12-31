@@ -48,7 +48,7 @@ final class WorkEntryExportView
             '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
             <title>근무확인서 %1$s ~ %2$s</title>
             <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-            <style>body{background:#fff}.sheet{max-width:820px}.sign-box{min-width:160px;border-bottom:1px solid #000;display:inline-block;height:2rem}@media print{.no-print{display:none!important}.sheet{max-width:none}@page{size:A4;margin:16mm}}</style>
+            <style>body{background:#fff}.sheet{max-width:820px}.entry-table td:last-child{overflow-wrap:anywhere}@media screen and (max-width:575.98px){.entry-table{font-size:.8rem}.entry-table th,.entry-table td{white-space:nowrap}.entry-table td:last-child{white-space:normal;min-width:8rem}}@media print{.table-responsive{overflow:visible}}.sign-box{min-width:160px;border-bottom:1px solid #000;display:inline-block;height:2rem}@media print{.no-print{display:none!important}.sheet{max-width:none}@page{size:A4;margin:16mm}}</style>
             </head><body><div class="container sheet py-4">
             %3$s
             <h1 class="h3 text-center mb-4">근 무 확 인 서</h1>
@@ -56,7 +56,7 @@ final class WorkEntryExportView
                 <tr><th class="table-light" style="width:20%%">성명</th><td>%4$s</td><th class="table-light" style="width:20%%">기간</th><td>%1$s ~ %2$s</td></tr>
                 <tr><th class="table-light">근무일수</th><td>%5$d일</td><th class="table-light">총 실근무</th><td>%6$s</td></tr>
             </tbody></table>
-            <table class="table table-bordered table-sm align-middle"><thead class="table-light"><tr><th>근무일</th><th>요일</th><th>시작</th><th>종료</th><th>휴게</th><th>실근무</th><th>메모</th></tr></thead><tbody>%7$s</tbody></table>
+            <div class="table-responsive"><table class="entry-table table table-bordered table-sm align-middle"><thead class="table-light"><tr><th>근무일</th><th>요일</th><th>시작</th><th>종료</th><th>휴게</th><th>실근무</th><th>메모</th></tr></thead><tbody>%7$s</tbody></table></div>
             <p class="mt-4">위와 같이 근무하였음을 확인합니다.</p>
             <p class="text-end">%8$s</p>
             <div class="d-flex justify-content-end gap-5 mt-4"><div>근로자 <span class="sign-box"></span> (서명)</div><div>사업주 <span class="sign-box"></span> (서명)</div></div>

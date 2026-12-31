@@ -41,7 +41,7 @@ final class WorkClockService
     {
         $userId = (int)$actor['id'];
 
-        return Database::transaction(function (PDO $pdo) use ($userId, $workplaceId): WorkClock {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($userId, $workplaceId): WorkClock {
             if ($this->clockRepository->findRunningForUpdate($pdo, $userId) !== null) {
                 throw new InvalidArgumentException('이미 출근 중입니다. 퇴근 또는 출근 취소를 먼저 해 주세요.');
             }
@@ -64,7 +64,7 @@ final class WorkClockService
     {
         $userId = (int)$actor['id'];
 
-        return Database::transaction(function (PDO $pdo) use ($actor, $userId): array {
+        return Database::transactionWithRetry(function (PDO $pdo) use ($actor, $userId): array {
             $clock = $this->requireRunning($pdo, $userId);
             $endedAt = $this->now();
             $entry = $this->workEntryService->create($actor, $this->entryPayload($clock, $endedAt));
@@ -82,7 +82,7 @@ final class WorkClockService
     {
         $userId = (int)$actor['id'];
 
-        Database::transaction(function (PDO $pdo) use ($userId): void {
+        Database::transactionWithRetry(function (PDO $pdo) use ($userId): void {
             $clock = $this->requireRunning($pdo, $userId);
             $this->clockRepository->finish($pdo, $clock->id, WorkClock::STATUS_CANCELED, $this->now()->format(self::DATETIME_FORMAT), null);
             $this->audit($pdo, $userId, 'cancel_clock_in', $clock->id, $clock->toArray(), ['status' => WorkClock::STATUS_CANCELED]);
