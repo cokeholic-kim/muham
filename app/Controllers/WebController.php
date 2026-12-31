@@ -44,6 +44,7 @@ use App\Views\WorkplaceView;
 use App\Views\WorkClockView;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -1172,6 +1173,9 @@ final class WebController
 
         try {
             $this->flash('success', $action($user));
+        } catch (PDOException $e) {
+            error_log('[web-action] ' . $e->getMessage());
+            $this->flash('danger', '저장하지 못했습니다. 잠시 후 다시 눌러 주세요.');
         } catch (Throwable $e) {
             $this->flash('danger', $e->getMessage());
         }
@@ -2877,22 +2881,32 @@ final class WebController
                 }
             };
 
-            button.addEventListener("click", async () => {
-                const text = textarea.value;
+            const copyWithClipboard = async (text) => {
+                if (!navigator.clipboard || !window.isSecureContext) return false;
                 try {
-                    if (navigator.clipboard && window.isSecureContext) {
-                        await navigator.clipboard.writeText(text);
-                    } else {
-                        if (details) details.open = true;
-                        textarea.focus();
-                        textarea.select();
-                        document.execCommand("copy");
-                    }
-                    setStatus("요약을 복사했습니다. 메신저에 붙여 넣어 보내세요.");
+                    await navigator.clipboard.writeText(text);
+                    return true;
                 } catch (error) {
-                    if (details) details.open = true;
-                    textarea.focus();
-                    textarea.select();
+                    return false;
+                }
+            };
+
+            // 메신저 안에서 연 화면처럼 자동 복사가 막힌 곳에서는 내용을 펼쳐 선택한 뒤 복사한다
+            const copyWithSelection = () => {
+                if (details) details.open = true;
+                textarea.focus();
+                textarea.select();
+                try {
+                    return document.execCommand("copy");
+                } catch (error) {
+                    return false;
+                }
+            };
+
+            button.addEventListener("click", async () => {
+                if (await copyWithClipboard(textarea.value) || copyWithSelection()) {
+                    setStatus("요약을 복사했습니다. 메신저에 붙여 넣어 보내세요.");
+                } else {
                     setStatus("자동으로 복사하지 못했습니다. 아래 내용을 길게 눌러 복사해 주세요.");
                 }
             });

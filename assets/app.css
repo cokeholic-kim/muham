@@ -108,6 +108,8 @@ summary{cursor:pointer}
 .calc-links strong{display:block;color:var(--navy);font-size:1.1rem}
 
 @media(max-width:767.98px){
+    /* 아이폰은 글자가 16px보다 작은 입력칸을 누르면 화면을 확대한다 */
+    .form-control-sm{font-size:1rem}
     .container-narrow{padding-left:16px;padding-right:16px}
     .panel{margin-left:-16px;margin-right:-16px;border-left:0;border-right:0;border-radius:0}
     .site-nav .container{min-height:56px}
