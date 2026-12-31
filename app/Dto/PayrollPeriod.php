@@ -23,6 +23,22 @@ final class PayrollPeriod
         return $date >= $this->from && $date <= $this->to;
     }
 
+    /**
+     * 해가 바뀌면 보험 요율이 달라지므로 기간을 연도별로 나눈다.
+     *
+     * @return array<int, self> 연도 => 그 해에 속한 기간
+     */
+    public function splitByYear(): array
+    {
+        $periods = [];
+
+        for ($year = (int)substr($this->from, 0, 4); $year <= (int)substr($this->to, 0, 4); $year++) {
+            $periods[$year] = new self(max($this->from, $year . '-01-01'), min($this->to, $year . '-12-31'));
+        }
+
+        return $periods;
+    }
+
     /** 시작일이 속한 주의 월요일 */
     public function weekAlignedFrom(): string
     {
